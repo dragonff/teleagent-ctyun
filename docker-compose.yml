@@ -1,0 +1,52 @@
+# TeleAgent 保活控制台 —— Docker Compose 部署（镜像模式，默认）
+# 直接拉 ghcr.io 上构建好的多架构镜像，不需要源码编译、不需要装 node。
+# 想从源码本地构建：docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+# 所有可调项都在同目录 .env（模板见 .env.example），改配置不用动本文件
+
+services:
+  teleagent-ctyun:
+    # 标签三选一：不写/留空 = latest（最新正式版，只在发版时更新）
+    #             :2.2.51  = 冻结版本，永不变化（升级需改这里或 .env 的 TA_TAG）
+    #             :beta    = 跟随 main 最新提交，仅用于自己试新代码
+    image: ${TA_IMAGE:-ghcr.io/dragonff/teleagent-ctyun}:${TA_TAG:-latest}
+    container_name: teleagent-ctyun
+    restart: unless-stopped
+
+    ports:
+      # TA_BIND=0.0.0.0 局域网可访问；前面挂反代/隧道时改成 127.0.0.1
+      - "${TA_BIND:-0.0.0.0}:${TA_PORT:-8590}:8590"
+
+    # 容器内进程不该能提权（本工具只跑 node，不需要任何特权）
+    security_opt:
+      - no-new-privileges:true
+
+    # 想以非 root 运行时打开（宿主机 data 目录需先 chown 1000:1000）：
+    #   mkdir -p data && sudo chown -R 1000:1000 data
+    # user: "1000:1000"
+
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      # 容器内固定监听 8590；改对外端口请调 TA_PORT
+      PORT: "8590"
+      TA_HOST: 0.0.0.0
+      # 面板账号密码不在这里配：首次打开网页会跳到 /setup 自己设，结果存 data/config.json。
+      # 下面两项都是可选的：SETUP_TOKEN 给首次初始化加口令；RESET 用于忘记密码时回到初始化状态。
+      # 经反向代理/隧道（Lucky、NPM、Cloudflare Tunnel 等）访问时 SETUP_TOKEN 是**必需**的，
+      # 否则初始化接口会一律拒绝——不设的话任何人都能经反代抢先把自己设成管理员。
+      TA_SETUP_TOKEN: ${TA_SETUP_TOKEN:-}
+      TA_PANEL_RESET: ${TA_PANEL_RESET:-}
+      # 想「容器起来就有密码」才用这两项预置（不设则走 /setup）
+      TA_PANEL_USER: ${TA_PANEL_USER:-}
+      TA_PANEL_PASSWORD: ${TA_PANEL_PASSWORD:-}
+      TA_PANEL_PASSWORD_HASH: ${TA_PANEL_PASSWORD_HASH:-}
+      TA_PANEL_HINT: ${TA_PANEL_HINT:-}
+
+    volumes:
+      # JWT / AES 加密密码 / .secret / config.json / 日志都在这里，升级时不要删
+      - ./data:/app/data
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

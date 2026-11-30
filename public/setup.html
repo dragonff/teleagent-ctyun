@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+
+<title>初始化 · TeleAgent 保活控制台</title>
+<style>
+:root{
+  --bg:#080d19;--card:#141e33;--line:#243354;--txt:#e8eef9;--sub:#8b9dbb;
+  --ok:#34d399;--err:#f87171;--blue:#3b82f6;--blue2:#60a5fa;--cyan:#22d3ee;--warn:#fbbf24;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--txt);font:14px/1.6 "Segoe UI","Microsoft YaHei",system-ui;
+  min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;
+  background-image:radial-gradient(1100px 520px at 12% -8%,rgba(59,130,246,.14),transparent 62%),
+    radial-gradient(900px 480px at 96% 2%,rgba(167,139,250,.10),transparent 58%),
+    radial-gradient(800px 420px at 50% 105%,rgba(34,211,238,.07),transparent 60%);
+  background-attachment:fixed}
+.box{width:min(360px,100%);background:linear-gradient(155deg,rgba(27,39,65,.9),rgba(15,23,40,.94));border:1px solid rgba(125,160,225,.28);
+  border-radius:16px;padding:26px 24px;box-shadow:0 28px 80px rgba(0,0,0,.55);backdrop-filter:blur(8px)}
+.logo{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.logo .dot{width:10px;height:10px;border-radius:50%;background:var(--warn);box-shadow:0 0 12px var(--warn)}
+.logo h1{font-size:17px;font-weight:700}
+.tag{color:var(--sub);font-size:12px;margin-bottom:6px}
+label{display:block;color:var(--sub);font-size:12px;margin:12px 0 4px}
+input{width:100%;background:#0d1526;border:1px solid var(--line);color:var(--txt);
+  border-radius:8px;padding:9px 12px;font-size:14px;outline:none;transition:border-color .15s}
+input:focus{border-color:var(--blue2)}
+button{width:100%;margin-top:20px;background:var(--blue);border:1px solid var(--blue2);color:#fff;
+  border-radius:8px;padding:10px 0;font-size:14px;font-weight:600;cursor:pointer;transition:background .15s}
+button:hover{background:var(--blue2)}
+button:disabled{opacity:.55;cursor:wait}
+.err{display:none;margin-top:12px;background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.35);
+  color:var(--err);border-radius:8px;padding:8px 12px;font-size:13px}
+.shake{animation:shake .35s}
+@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.note{margin-top:16px;border-top:1px dashed var(--line);padding-top:12px;color:var(--sub);font-size:11.5px;line-height:1.9}
+.note b{color:var(--cyan);font-weight:600}
+.bar{height:4px;border-radius:2px;background:#0d1526;margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--err);transition:width .2s,background .2s}
+.meter{color:var(--sub);font-size:11px;margin-top:4px;display:flex;justify-content:space-between}
+</style>
+</head>
+<body>
+<div class="box" id="box">
+  <div class="logo"><span class="dot"></span><h1>初始化面板</h1></div>
+  <div class="tag">首次使用，先设置管理员账号密码</div>
+  <form id="f" autocomplete="on">
+    <label for="u">管理员用户名</label>
+    <input id="u" name="u" autocomplete="username" value="admin" required>
+    <label for="p">密码（至少 8 位）</label>
+    <input id="p" type="password" name="p" autocomplete="new-password" required>
+    <div class="bar"><i id="bar"></i></div>
+    <div class="meter"><span id="mtxt">强度</span><span>建议字母+数字，别用模板占位值</span></div>
+    <label for="p2">再输一次</label>
+    <input id="p2" type="password" name="p2" autocomplete="new-password" required>
+    <div id="tw" style="display:none">
+      <label for="t">初始化口令（TA_SETUP_TOKEN）</label>
+      <input id="t" name="t" autocomplete="off">
+    </div>
+    <button type="submit" id="go">保存并进入面板</button>
+    <div class="err" id="err" role="alert" aria-live="assertive"></div>
+  </form>
+  <div class="note">
+    账号密码以 <b>scrypt（带随机盐）哈希</b>写入 <b>data/config.json</b>，不落明文，也不需要写进 <b>.env</b>。<br>
+    保存后本页永久关闭（再访问会跳回首页）。忘记密码：用 <b>TA_PANEL_RESET=1</b> 重启一次容器，会回到本页重设。
+  </div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const err = $('err');
+function timeoutSignal(ms) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(new Error('请求超时')), ms);
+  if (t.unref) t.unref();
+  return c.signal;
+}
+function showErr(msg) {
+  err.textContent = msg; err.style.display = 'block';
+  $('box').classList.add('shake');
+  setTimeout(() => $('box').classList.remove('shake'), 400);
+}
+// 口令字段：设了 TA_SETUP_TOKEN（或经反代访问）才显示
+fetch('/api/panel/setup').then(r => r.json()).then(j => {
+  if (j && j.setupRequired === false) { location.href = '/'; return; }
+  if (j && j.proxyBlocked) {
+    // 反代/隧道后面又没设初始化口令：后端会一律拒绝，直接在页面上说清怎么解
+    $('tw').style.display = '';
+    $('go').disabled = true;
+    showErr('当前通过反向代理/隧道访问，必须先设置环境变量 TA_SETUP_TOKEN=<随机串> 并重启容器，再回到本页初始化');
+    return;
+  }
+  if (j && j.tokenRequired) $('tw').style.display = '';
+}).catch(() => {});
+// 强度提示（长度 + 字符种类，纯提示，不阻止提交）
+$('p').addEventListener('input', () => {
+  const v = $('p').value;
+  let score = 0;
+  if (v.length >= 8) score++;
+  if (v.length >= 12) score++;
+  if (/[a-z]/.test(v) && /[A-Z]/.test(v)) score++;
+  if (/\d/.test(v)) score++;
+  if (/[^a-zA-Z0-9]/.test(v)) score++;
+  const pct = [0, 20, 40, 60, 80, 100][Math.min(score, 5)];
+  const color = score <= 1 ? '#f87171' : score <= 3 ? '#fbbf24' : '#34d399';
+  const text = score <= 1 ? '太弱' : score <= 3 ? '一般' : '不错';
+  $('bar').style.width = pct + '%';
+  $('bar').style.background = color;
+  $('mtxt').textContent = '强度：' + text;
+});
+$('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const u = $('u').value.trim();
+  const p = $('p').value;
+  const p2 = $('p2').value;
+  const t = $('t').value;
+  err.style.display = 'none';
+  if (!u) return showErr('用户名不能为空');
+  if (p.length < 8) return showErr('密码至少 8 位');
+  if (p !== p2) return showErr('两次输入的密码不一致');
+  const go = $('go');
+  go.disabled = true; go.textContent = '保存中…';
+  try {
+    const r = await fetch('/api/panel/setup', {
+      method: 'POST',
+      signal: timeoutSignal(15000),
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ user: u, password: p, token: t }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.ok) { location.href = '/'; return; }
+    if (r.status === 409) { location.href = '/login'; return; }
+    showErr(j.error || ('保存失败（HTTP ' + r.status + '）'));
+  } catch (e2) {
+    showErr('连接失败：' + e2.message);
+  }
+  go.disabled = false; go.textContent = '保存并进入面板';
+});
+</script>
+</body>
+</html>

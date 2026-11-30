@@ -1,0 +1,1962 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+
+<title>TeleAgent 保活控制台</title>
+<style>
+:root{
+  --bg:#0b0914;--card:rgba(20,17,36,.46);--card2:rgba(12,10,24,.6);--line:rgba(200,180,255,.22);
+  --txt:#f3effc;--sub:#a99fc4;--dim:#6d6488;
+  --ok:#34d399;--warn:#fbbf24;--err:#fb7185;
+  --primary:#8d51f9;--primary2:#b388ff;--violet:#a78bfa;--cyan:#22d3ee;--gold:#fbbf24;--blue:#60a5fa;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body.modal-open{overflow:hidden}
+body{
+  background:
+    radial-gradient(1150px 560px at 10% -8%,rgba(141,81,249,.26),transparent 62%),
+    radial-gradient(950px 500px at 96% 0%,rgba(217,70,239,.14),transparent 58%),
+    radial-gradient(900px 460px at 52% 108%,rgba(34,211,238,.10),transparent 60%),
+    linear-gradient(160deg,#120d20 0%,#0b0914 55%,#0d0a18 100%);
+  background-attachment:fixed;
+  color:var(--txt);font:13.5px/1.6 "Segoe UI","Microsoft YaHei",system-ui,-apple-system;
+  min-height:100vh;padding:18px;
+}
+.wrap{max-width:1120px;margin:0 auto}
+/* 顶栏：仿 MoviePilot 的玻璃 app bar */
+.appbar{display:flex;align-items:center;gap:12px;padding:2px 0 12px;margin-bottom:13px;border-bottom:1px solid var(--line)}
+.logo{width:40px;height:40px;border-radius:12px;flex:none;display:grid;place-items:center;overflow:hidden;
+  background:linear-gradient(145deg,rgba(255,255,255,.14),rgba(141,81,249,.28));color:#fff;
+  border:1px solid rgba(179,136,255,.42);
+  box-shadow:0 6px 20px rgba(141,81,249,.42),inset 0 1px 0 rgba(255,255,255,.4)}
+.logo img{width:30px;height:30px;display:block}
+/* 线性图标：currentColor 继承圆底的白色，stroke 统一粗细 */
+.ico .ic{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;
+  stroke-linecap:round;stroke-linejoin:round}
+.sico .ic{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.9;
+  stroke-linecap:round;stroke-linejoin:round}
+.brandtxt{min-width:0;flex:1}
+h1{font-size:17px;font-weight:800;letter-spacing:-.3px;line-height:1.25;color:var(--txt)}
+h1 span{font-size:12px;font-weight:600;color:var(--sub);letter-spacing:0}
+.hdr .sub,.appbar .sub{margin:0}
+.sub{color:var(--sub);font-size:11.5px;margin:4px 0 12px}
+/* 卡片底注：解释性文字（心跳机制、密码重置办法），只在需要时被扫到 */
+.foot{font-size:11px;line-height:1.62;color:var(--dim);margin:10px 0 0}
+.foot code{font-size:10.5px;color:var(--sub);background:rgba(141,81,249,.12);
+  border-radius:4px;padding:1px 4px;font-family:inherit}
+.ver{font-size:11px;font-weight:700;color:var(--primary2);white-space:nowrap;font-variant-numeric:tabular-nums;
+  background:rgba(141,81,249,.12);border:1px solid rgba(179,136,255,.28);border-radius:99px;padding:4px 11px;cursor:default}
+/* 顶部概览：仿 MP 媒体统计——圆形彩色徽章 + 大数字 + 小标签 */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:11px;margin-bottom:14px}
+.stat{display:flex;align-items:center;gap:11px;background:var(--card);border:1px solid var(--line);
+  border-radius:15px;padding:11px 14px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  box-shadow:0 8px 26px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.05)}
+.sico{width:38px;height:38px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:17px;color:#fff;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 5px 16px rgba(0,0,0,.3)}
+.stat:nth-child(1) .sico{background:linear-gradient(145deg,#a855f7,#7c3aed)}
+.stat:nth-child(2) .sico{background:linear-gradient(145deg,#fbbf24,#d97706)}
+.stat:nth-child(3) .sico{background:linear-gradient(145deg,#22d3ee,#0891b2)}
+.stat:nth-child(4) .sico{background:linear-gradient(145deg,#34d399,#059669)}
+.stxt{display:flex;flex-direction:column;min-width:0}
+.sv{font-size:21.5px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+.sl{font-size:10.5px;color:var(--sub);white-space:nowrap;letter-spacing:.4px;opacity:.9}
+.stat:nth-child(1) .sv{color:var(--primary2)}
+.stat:nth-child(2) .sv{color:var(--gold)}
+.stat:nth-child(3) .sv{color:var(--cyan)}
+.stat:nth-child(4) .sv{color:var(--ok)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px;align-items:stretch}
+/* 宽屏：保活 / 积分 两列并排，电源整条拉通放在下面。
+   700~999px 时网格是两列，电源不拉通就会在最后一行右边留一个空格。 */
+@media(min-width:1000px){
+  .grid{grid-template-columns:1fr 1fr}
+}
+@media(min-width:700px){
+  #card-power{grid-column:1/-1}
+}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;position:relative;overflow:hidden;
+  display:flex;flex-direction:column;
+  backdrop-filter:blur(16px) saturate(1.2);-webkit-backdrop-filter:blur(16px) saturate(1.2);
+  box-shadow:0 10px 32px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.05);
+  transition:transform .18s,border-color .18s,box-shadow .18s}
+/* 同一行的卡片等高（原来各自按内容长，底边参差，右边还会漏一块空）。
+   内容统一贴顶，多出来的高度落在卡片底部，不把按钮拽到半空中。 */
+.card::before{content:'';position:absolute;top:0;left:16px;right:16px;height:1px;
+  background:linear-gradient(90deg,transparent,var(--accent,var(--primary2)),transparent);opacity:.6}
+/* hover 反馈统一收进 @media(hover:hover)（见样式末尾）：触摸设备上 :hover 会粘住 */
+.card:nth-child(1){--accent:#8d51f9}
+.card:nth-child(2){--accent:#fbbf24}
+.card:nth-child(3){--accent:#fb7185}
+.card:nth-child(4){--accent:#22d3ee}
+.card:nth-child(5){--accent:#a78bfa}
+.card:nth-child(6){--accent:#60a5fa}
+.card:nth-child(7){--accent:#34d399}
+/* 卡片标题必须比正文更"重"：原来是 12.5px + --sub，和下面的 row 几乎同级，
+   八张卡扫过去没有落点。改成正文色 + 略大字号，靠字重和颜色一起立起来。 */
+.card h2{font-size:13.4px;color:var(--txt);font-weight:700;margin:0 0 11px;padding-bottom:9px;display:flex;
+  justify-content:space-between;align-items:center;gap:8px;min-height:25px;letter-spacing:.15px;
+  border-bottom:1px solid rgba(179,158,240,.13)}
+.card h2>span:first-child{display:inline-flex;align-items:center;gap:7px;min-width:0;flex:1}
+/* 账号名过长时截断，别把右侧状态 pill 挤出去 */
+.card h2 .acctag{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:45%}
+/* 圆形彩色徽章：MP 媒体统计的同款语汇 */
+.ico{display:inline-flex;align-items:center;justify-content:center;width:25px;height:25px;border-radius:50%;
+  font-size:12px;font-style:normal;flex:none;color:#fff;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 3px 10px rgba(0,0,0,.28)}
+.card:nth-child(1) .ico{background:linear-gradient(145deg,#a855f7,#7c3aed)}
+.card:nth-child(2) .ico{background:linear-gradient(145deg,#fbbf24,#d97706)}
+.card:nth-child(3) .ico{background:linear-gradient(145deg,#fb7185,#be123c)}
+.card:nth-child(4) .ico{background:linear-gradient(145deg,#22d3ee,#0891b2)}
+.card:nth-child(5) .ico{background:linear-gradient(145deg,#a78bfa,#6d28d9)}
+.card:nth-child(6) .ico{background:linear-gradient(145deg,#60a5fa,#2563eb)}
+.card:nth-child(7) .ico{background:linear-gradient(145deg,#34d399,#059669)}
+.acctag{font-size:11px;font-weight:600;color:var(--primary2);opacity:.95;margin-left:2px}
+.big{font-size:29px;font-weight:800;line-height:1.16;margin:2px 0 10px;letter-spacing:-.7px;
+  background:linear-gradient(135deg,#fff 25%,#d8b4fe);-webkit-background-clip:text;background-clip:text;
+  color:transparent;font-variant-numeric:tabular-nums}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6.5px 0;font-size:12.6px;
+  border-bottom:1px solid rgba(179,158,240,.08)}
+.row:last-child{border-bottom:0}
+.row b{color:var(--txt);font-weight:600;font-variant-numeric:tabular-nums;text-align:right;
+  overflow-wrap:anywhere;margin-left:auto}
+.row span{color:var(--sub);flex:none;letter-spacing:.1px}
+/* 低频信息（套餐、本周期、心跳轮数、主机名…）：每天看的只有那几行，
+   其余压成小一号 + 更淡，让一眼扫到的永远是「状态 / 余额 / 下次领取」。 */
+.row.minor{padding:4px 0;font-size:11.2px}
+/* 次要值原来是 --dim，壁纸亮处几乎读不出来；提到 --sub 保持层级但能看清 */
+.row.minor b{font-weight:500;color:var(--sub)}
+.row.minor span{color:var(--dim);opacity:.85}
+.row.minor+ .row.minor{border-bottom-color:transparent}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:99px;font-size:10.5px;
+  font-weight:700;border:1px solid transparent;white-space:nowrap;flex:none}
+.pill::before{content:'';width:5px;height:5px;border-radius:50%;background:currentColor;flex:none}
+.p-ok{background:rgba(52,211,153,.12);color:var(--ok);border-color:rgba(52,211,153,.26)}
+.p-warn{background:rgba(251,191,36,.12);color:var(--warn);border-color:rgba(251,191,36,.26)}
+.p-err{background:rgba(251,113,133,.12);color:var(--err);border-color:rgba(251,113,133,.28)}
+.p-off{background:rgba(169,159,196,.1);color:var(--sub);border-color:rgba(169,159,196,.2)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:rgba(141,81,249,.1);
+  border:1px solid rgba(179,136,255,.24);color:var(--txt);border-radius:9px;padding:6px 13px;
+  font:600 11.5px/1.4 inherit;cursor:pointer;transition:.16s}
+.btn:active{transform:translateY(0)}
+.btn.primary{background:linear-gradient(135deg,#a855f7,#7c3aed);border-color:rgba(216,180,254,.5);color:#fff;
+  box-shadow:0 4px 14px rgba(124,58,237,.35)}
+.btn.danger{background:linear-gradient(135deg,#e11d48,#9f1239);border-color:rgba(251,113,133,.35);color:#ffe4e6}
+.btn:disabled{opacity:.42;cursor:not-allowed;transform:none;box-shadow:none}
+.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px}
+.logs{background:var(--card2);border:1px solid var(--line);border-radius:15px;margin-top:13px;padding:14px;
+  max-height:320px;overflow:auto;overscroll-behavior:contain;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  box-shadow:0 10px 30px rgba(0,0,0,.3)}
+.logs h2{font-size:12.8px;color:var(--txt);font-weight:700;margin-bottom:9px;display:flex;align-items:center;gap:7px}
+/* 行高压到 1.62：同屏能多看 3~4 条，又不至于糊成一片 */
+.logline{font:11.5px/1.62 "Cascadia Code",Consolas,"Microsoft YaHei",monospace;padding:1.5px 8px;
+  color:var(--sub);border-left:2px solid transparent;border-radius:4px;overflow-wrap:anywhere}
+.logline .t{color:#6a6090}
+.logline .s{color:#8d83b0}
+.logline.info .m{color:var(--txt)}
+.logline.warning{border-left-color:rgba(251,191,36,.55);background:rgba(251,191,36,.035)}
+.logline.warning .m{color:var(--warn)}
+.logline.error{border-left-color:rgba(251,113,133,.6);background:rgba(251,113,133,.05)}
+.logline.error .m{color:var(--err)}
+.bar{height:5px;background:rgba(141,81,249,.14);border-radius:99px;overflow:hidden;margin:5px 0 3px}
+.bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--primary2),var(--cyan));transition:width .4s}
+.modal{position:fixed;inset:0;background:rgba(8,6,16,.74);backdrop-filter:blur(5px);display:none;
+  align-items:center;justify-content:center;z-index:50;padding:16px}
+.modal.on{display:flex}
+.mbox{background:linear-gradient(155deg,#221a3c,#15112a);border:1px solid rgba(179,136,255,.28);
+  border-radius:17px;padding:22px;width:min(360px,94vw);box-shadow:0 28px 80px rgba(0,0,0,.65);animation:pop .18s ease-out;
+  /* 账号最多 10 个，小屏上管理弹窗会高过视口；让弹窗自己滚，底部按钮才够得着 */
+  max-height:calc(100vh - 36px);overflow-y:auto;overscroll-behavior:contain}
+@keyframes pop{from{transform:scale(.96);opacity:0}to{transform:scale(1);opacity:1}}
+.mbox h3{margin-bottom:10px;font-size:16px}
+.mbox p{color:var(--sub);font-size:12.5px;margin-bottom:16px;line-height:1.7}
+.mfoot{display:flex;justify-content:flex-end;gap:8px}
+input[type=time],input[type=number],select,.inp{background:rgba(12,9,22,.85);border:1px solid rgba(179,158,240,.22);
+  color:var(--txt);border-radius:8px;padding:5px 8px;font:12px inherit;outline:none;transition:border-color .15s,box-shadow .15s}
+input[type=time]:focus,input[type=number]:focus,select:focus,.inp:focus{border-color:rgba(179,136,255,.7);
+  box-shadow:0 0 0 3px rgba(141,81,249,.16)}
+input[type=number]{width:84px}
+select{cursor:pointer}
+.planbox{margin-top:11px;border-top:1px dashed var(--line);padding-top:9px}
+/* 积分卡的「领取设置」用原生 details 折叠：天天看的是余额和下次领取，
+   改时间/统计频率的场景很少，摊开会把这张卡拉得比隔壁高一大截。 */
+.pfold{margin-top:11px;border-top:1px dashed var(--line);padding-top:0}
+.pfold>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;
+  list-style:none;font-size:11.5px;font-weight:700;color:var(--sub);letter-spacing:.2px;padding:9px 0 4px;
+  transition:color .16s}
+.pfold>summary::-webkit-details-marker{display:none}
+.pfold>summary::after{content:'▾';font-size:10px;color:var(--dim);transition:transform .2s}
+.pfold[open]>summary{color:var(--txt);padding-bottom:7px}
+.pfold[open]>summary::after{transform:rotate(180deg)}
+.pfold label{display:block;margin-bottom:2px}
+/* 7 天消耗迷你图：原来只有一排色块，没有标题/单位/时间轴，扫一眼不知道是什么。
+   补一行小标题（含单位）和周几刻度，让它成为能读懂的图，而不是装饰色块。 */
+.spark-cap{display:flex;justify-content:space-between;align-items:baseline;gap:8px;
+  font-size:10.5px;color:var(--dim);letter-spacing:.3px;margin:11px 0 0}
+.spark-cap b{font-weight:700;color:var(--sub)}
+.spark{display:flex;align-items:flex-end;gap:3px;height:26px;margin:6px 0 0;padding-bottom:1px}
+.spark i{flex:1;background:linear-gradient(180deg,#6d28d9,#3b1f6e);border-radius:3px 3px 1px 1px;min-height:2px;transition:height .3s}
+.spark i.today{background:linear-gradient(180deg,var(--cyan),var(--primary))}
+.spark i.zero{background:rgba(141,81,249,.12)}
+.spark-axis{display:flex;gap:3px;margin-top:3px}
+.spark-axis span{flex:1;text-align:center;font-size:9.5px;color:var(--dim);line-height:1.2;
+  font-variant-numeric:tabular-nums}
+.spark-axis span.today{color:var(--cyan);font-weight:700}
+.explist{margin-top:9px;border-top:1px dashed var(--line);padding-top:7px;display:none}
+.explist.on{display:block}
+.explist .ex{display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:1.75;color:var(--sub)}
+.explist .ex b{font-weight:700;color:var(--warn);white-space:nowrap}
+.explist .ex.hot b{color:var(--err)}
+.explist .ex span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.up{color:var(--ok)}.down{color:var(--warn)}
+.planbox label{font-size:11.5px;color:var(--sub);display:flex;align-items:center;gap:6px}
+.planrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:7px}
+/* 通知事件开关：三项积分事件并排，关掉只停推送、不影响领取与预警计算 */
+.evbox{margin-top:11px;padding-top:10px;border-top:1px dashed var(--line)}
+.evhead{font-size:10.5px;font-weight:800;letter-spacing:.5px;color:var(--sub);margin-bottom:7px}
+.evhead span{font-weight:500;letter-spacing:0;color:var(--dim);margin-left:5px}
+.evgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.evgrid label{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--sub);min-width:0;
+  background:rgba(141,81,249,.06);border:1px solid var(--line);border-radius:8px;
+  padding:6px 8px;cursor:pointer;transition:.16s}
+.evgrid label:hover{background:rgba(141,81,249,.13);border-color:rgba(179,158,240,.34)}
+/* 滑动开关：checkbox 只保留语义与键盘操作，视觉由轨道 + 滑块承担（不打勾） */
+.sw{position:relative}
+.nt-main{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--sub);margin:8px 0 0}
+.sw input{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
+.sw-track{width:30px;height:17px;flex:none;position:relative;border-radius:99px;transition:.18s;
+  background:rgba(160,150,190,.24);border:1px solid var(--line)}
+.sw-track::after{content:'';position:absolute;top:2px;left:2px;width:11px;height:11px;border-radius:50%;
+  background:#d8d2e8;transition:.18s;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.sw input:checked + .sw-track{background:linear-gradient(135deg,var(--primary),#7c3aed);
+  border-color:rgba(179,136,255,.8);box-shadow:0 0 10px rgba(141,81,249,.4)}
+.sw input:checked + .sw-track::after{transform:translateX(13px);background:#fff}
+.sw input:focus-visible + .sw-track{outline:2px solid var(--primary2);outline-offset:2px}
+/* 电源管理：宽屏下拆左右两块（平台状态+危险按钮 | 定时计划），并整条拉通。
+   原来它是第三列里最矮的一张，右边和下面各空一大块。 */
+.pwgrid{display:grid;gap:0}
+@media(min-width:700px){
+  .pwgrid{grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:0 24px;align-items:start}
+  .pwgrid>.planbox{margin-top:0;border-top:0;padding-top:0;padding-left:22px;border-left:1px dashed var(--line)}
+}
+.inp{width:100%;margin:3px 0;padding:7px 10px;font-size:12.5px}
+input[type=checkbox]{accent-color:var(--primary);cursor:pointer}
+.acctbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--card);
+  border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:14px;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.chips{display:flex;gap:7px;flex-wrap:wrap;flex:1;min-width:220px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:rgba(141,81,249,.08);border:1px solid rgba(179,158,240,.18);
+  border-radius:8px;padding:5px 10px;font-size:11.5px;font-weight:600;cursor:pointer;color:var(--sub);
+  transition:.16s;user-select:none}
+.chip.on{background:linear-gradient(135deg,rgba(141,81,249,.42),rgba(124,58,237,.24));
+  border-color:rgba(179,136,255,.72);color:#fff;box-shadow:0 0 0 1px rgba(179,136,255,.18),0 4px 16px rgba(124,58,237,.32)}
+.chip .st{width:6px;height:6px;border-radius:50%;background:var(--dim);flex:none}
+.chip .st.ok{background:var(--ok);box-shadow:0 0 7px rgba(52,211,153,.7)}
+.chip .st.err{background:var(--err);box-shadow:0 0 7px rgba(251,113,133,.6)}
+.chip .st.off{background:#5a5272}
+.acct-empty{background:rgba(23,20,38,.6);border:1px dashed var(--line);border-radius:12px;padding:14px;
+  color:var(--sub);font-size:12.5px;margin-bottom:13px;display:none}
+.acct-empty b{color:var(--primary2);font-weight:700}
+.amrow{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--line);
+  font-size:12.5px;position:relative}
+.amrow:last-child{border-bottom:0}
+.amrow .nm{flex:1;min-width:0;color:var(--txt)}
+.amrow .ord{display:inline-block;width:21px;color:var(--sub);font-size:11px;font-weight:700;
+  font-variant-numeric:tabular-nums}
+.amrow .meta{color:var(--sub);font-size:11px;display:block;margin-top:2px}
+.amrow .btn{padding:5px 9px;font-size:11px}
+/* 拖拽排序：左侧手柄按住即拖，拖动行只做视觉位移；落点用一条发光横线指示 */
+.achandle{flex:none;width:23px;height:30px;display:grid;place-items:center;border-radius:7px;
+  color:var(--sub);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;
+  transition:background .15s,color .15s}
+.achandle:hover,.achandle:focus-visible{background:rgba(141,81,249,.16);color:#fff}
+.achandle:active{cursor:grabbing}
+.achandle .ic{width:15px;height:15px;fill:currentColor;stroke:none}
+.amrow.dragging{z-index:2;background:rgba(141,81,249,.12);border-radius:10px;
+  box-shadow:0 12px 30px rgba(0,0,0,.5);transition:none}
+.amrow.drop-before::before,.amrow.drop-after::after{content:'';position:absolute;left:0;right:0;height:2px;
+  border-radius:2px;background:linear-gradient(90deg,var(--primary2),var(--cyan));
+  box-shadow:0 0 9px rgba(179,136,255,.85)}
+.amrow.drop-before::before{top:-1px}
+.amrow.drop-after::after{bottom:-1px}
+body.acct-drag,body.acct-drag *{cursor:grabbing!important;user-select:none!important}
+/* 窄屏：名称独占一行，3 个操作按钮均分第二行，避免挤成一坨 */
+@media(max-width:560px){
+  .amrow{flex-wrap:wrap;gap:6px}
+  .amrow .achandle{flex:0 0 23px}
+  .amrow .nm{flex:1 1 calc(100% - 31px)} /* 手柄与名称同行，按钮另起一行 */
+  .amrow .btn{flex:1}
+}
+.mbox.wide{width:min(520px,94vw)}
+.toast{position:fixed;top:16px;right:16px;background:linear-gradient(135deg,rgba(34,26,60,.97),rgba(20,16,38,.97));
+  border:1px solid rgba(179,136,255,.3);border-left:3px solid var(--primary2);border-radius:11px;
+  padding:11px 16px;font-size:12.5px;display:none;z-index:60;max-width:min(380px,90vw);word-break:break-word;
+  box-shadow:0 16px 40px rgba(0,0,0,.5);animation:slidein .2s ease-out}
+@keyframes slidein{from{transform:translateX(16px);opacity:0}to{transform:translateX(0);opacity:1}}
+/* 手机右上角被版本胶囊占着，提示挪到底部整行，不挡版本也不遮账号栏 */
+@media(max-width:560px){
+  .toast{top:auto;bottom:16px;left:16px;right:16px;max-width:none}
+}
+/* 壁纸层：固定在最底层，TMDB 剧照 + 暗色遮罩；JS 按 300s 轮换（与 MoviePilot 一致）。
+   两层交叉淡入避免换图闪一下；拉不到壁纸时 body 的紫黑渐变兜底，不影响任何功能。 */
+#wallpaper{position:fixed;inset:0;z-index:-1;pointer-events:none}
+#wallpaper .wp{position:absolute;inset:0;background-size:cover;background-position:center 32%;opacity:0;
+  transition:opacity .9s ease;will-change:opacity}
+#wallpaper .wp.show{opacity:1}
+/* 顶部再压一层暗渐变：亮色剧照下顶栏/统计卡的字才不会糊在背景里 */
+#wallpaper::after{content:'';position:absolute;inset:0;
+  background:linear-gradient(180deg,rgba(5,4,12,.5),rgba(5,4,12,.16) 34%,transparent 62%)}
+/* 磨砂玻璃：壁纸透出但文字仍清晰 */
+.stat,.card,.acctbar,.logs,.appbar{
+  backdrop-filter:blur(22px) saturate(1.35);-webkit-backdrop-filter:blur(22px) saturate(1.35)}
+.card,.stat,.acctbar,.logs{
+  box-shadow:0 10px 40px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.1),inset 0 0 0 1px rgba(255,255,255,.03)}
+/* ---- 视图切换：账号运行态（概览）/ 全局配置（设置） ---- */
+/* 部署机状态、面板安全、账号登录、通知推送原来和账号卡混在一个网格里，
+   八张卡一路排下来，找「某账号的积分」要跨过四张和账号无关的卡。
+   现在收进「设置」，概览只留账号级的三张 + 日志。 */
+.tabs{display:inline-flex;gap:4px;padding:4px;margin:0 0 13px;border-radius:12px;
+  background:var(--card);border:1px solid var(--line);
+  backdrop-filter:blur(22px) saturate(1.35);-webkit-backdrop-filter:blur(22px) saturate(1.35);
+  box-shadow:0 8px 26px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.08)}
+.tab{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;background:transparent;
+  cursor:pointer;color:var(--sub);font:700 12.5px/1 inherit;padding:0 18px;min-height:34px;border-radius:9px;
+  transition:.16s;letter-spacing:.2px}
+.tab.on{color:#fff;background:linear-gradient(135deg,#a855f7,#7c3aed);
+  box-shadow:0 4px 14px rgba(124,58,237,.42),inset 0 1px 0 rgba(255,255,255,.25)}
+.tab .dot{width:6px;height:6px;border-radius:50%;background:var(--warn);box-shadow:0 0 7px rgba(251,191,36,.85)}
+.tab .dot[hidden]{display:none}
+[hidden]{display:none!important}
+/* 设置里的分组标题：小一号、字距拉开，让「账号与安全 / 通知推送 / 运行环境」三段一眼分段 */
+.sechead{display:flex;align-items:baseline;gap:9px;margin:12px 0 10px;font-size:11.5px;font-weight:800;
+  letter-spacing:.9px;color:var(--sub)}
+.sechead span{font-size:10.5px;font-weight:500;letter-spacing:0;color:var(--dim)}
+.sechead::after{content:'';flex:1;height:1px;margin-left:2px;
+  background:linear-gradient(90deg,rgba(179,158,240,.2),transparent)}
+.setgrid{display:grid;gap:12px;align-items:stretch;margin-bottom:17px}
+.setgrid.pair{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))}
+/* 表单双列：宽屏下把输入框两两并排，设置页不至于拉成一条很长的手风琴 */
+.fgrid{display:grid;gap:8px;margin-top:2px;max-width:760px}
+.fgrid.two{grid-template-columns:1fr}
+@media(min-width:780px){.fgrid.two{grid-template-columns:1fr 1fr}}
+.fgrid .inp{margin:0}
+/* 通知卡独占整行，四项配置在宽屏排成四列，别让右半张卡空着 */
+@media(min-width:1000px){#nt-app{max-width:none;grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* 部署机状态做成一条横向仪表：三项指标并排 + 底部一行主机信息 */
+.sysgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.sysk{display:block;font-size:10.5px;font-weight:700;color:var(--dim);letter-spacing:.7px;margin-bottom:1px}
+.sysv{display:block;font-size:14.5px;font-weight:700;color:var(--txt);font-variant-numeric:tabular-nums;
+  letter-spacing:-.2px;margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sysgrid .bar{margin:0}
+.sysmeta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:13px;padding-top:11px;
+  border-top:1px dashed var(--line)}
+.sysmeta div{display:flex;flex-direction:column;gap:1px;min-width:0}
+.sysmeta span{font-size:10.5px;color:var(--dim);letter-spacing:.5px}
+.sysmeta b{font-size:12px;font-weight:600;color:var(--sub);font-variant-numeric:tabular-nums;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:700px){
+  .sysgrid{grid-template-columns:1fr;gap:11px}
+  .sysmeta{grid-template-columns:1fr 1fr}
+}
+/* ---- 只在有指针的设备上做 hover 反馈 ---- */
+@media(hover:hover){
+  .card:hover{transform:translateY(-2px);border-color:rgba(179,136,255,.4);
+    box-shadow:0 16px 40px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.07)}
+  .btn:hover{background:rgba(141,81,249,.2);border-color:rgba(179,136,255,.5);transform:translateY(-1px)}
+  .btn.primary:hover{background:linear-gradient(135deg,#c084fc,#8b5cf6);box-shadow:0 6px 20px rgba(124,58,237,.5)}
+  .btn.danger:hover{background:linear-gradient(135deg,#f43f5e,#be123c)}
+  .logline:hover{background:rgba(179,136,255,.07)}
+  .chip:hover{border-color:rgba(179,136,255,.55);color:var(--txt);transform:translateY(-1px)}
+}
+/* 键盘 / 触屏遥控聚焦都要看得见：原来按钮完全没有焦点提示 */
+:focus-visible{outline:2px solid rgba(179,136,255,.9);outline-offset:2px}
+/* 系统开了「减少动态效果」就不再位移/淡入 */
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
+    transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+@media(max-width:640px){
+  body{padding:12px}
+  .appbar{gap:10px;padding-bottom:10px}
+  .logo{width:34px;height:34px;font-size:17px}
+  h1{font-size:15px}
+  h1 span{display:block;font-size:10.5px}
+  .ver{font-size:10px;padding:3px 8px}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  /* 手机上两个 Tab 占满整行，比挤在左边更容易点中 */
+  .tabs{display:flex;width:100%;margin-bottom:11px}
+  .tab{flex:1;padding:0 10px;min-height:36px}
+  .sechead{margin:2px 0 8px}
+  .setgrid{margin-bottom:14px}
+  .evgrid{grid-template-columns:1fr}
+  /* 账号按钮原来跟在 chips 后面按 flex 流排，chip 一换行按钮就落到随机位置；
+     手机上改成「chips 占整行 + 两个按钮并排等宽」，视觉稳定也好点。 */
+  .acctbar{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:stretch}
+  .chips{grid-column:1/-1;min-width:0}
+  .acctbar>.btn{width:100%;min-height:38px}
+  /* 副标题是装饰文案，手机上折成两行反而挤，让位给标题和版本号 */
+  .appbar .sub{display:none}
+  .ver{font-size:9.5px;padding:3px 7px}
+  .stat{padding:9px 10px;gap:9px}
+  .sico{width:32px;height:32px;font-size:15px}
+  .sv{font-size:17px}
+  .grid{gap:10px}
+  .card{padding:14px;border-radius:14px}
+  .big{font-size:25px}
+  .chip{padding:4px 8px;font-size:11px}
+  .actions{gap:6px}
+  /* 手指点击比鼠标粗，30px 高的小按钮在手机上很容易点歪 */
+  .actions .btn{flex:1;min-width:0;min-height:38px;padding:8px 6px}
+  /* 360px 下三按钮均分，"打开云电脑"带 emoji 会折成两行，压紧字号让它保持单行 */
+  @media(max-width:400px){
+    .actions .btn{font-size:11px;padding:8px 3px;gap:3px;white-space:nowrap}
+  }
+  .btn{min-height:34px}
+  .chip{min-height:32px}
+  input[type=time],input[type=number],select{min-height:34px}
+  .inp{min-height:36px}
+  .row{padding:5px 0}
+  .logs{max-height:260px;padding:11px}
+}
+</style>
+</head>
+<body>
+<!-- 统一线性图标：系统 emoji 跨平台渲染不一、风格跳脱，这里用一套 currentColor
+     描边图标，颜色随所在彩色圆底走，玻璃卡片里更整齐也更精致。 -->
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+<symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+<symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18"/><path d="M12 8C9 8 7 7 7 5.5A2.5 2.5 0 0 1 12 5M12 8c3 0 5-1 5-2.5A2.5 2.5 0 0 0 12 5"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="i-signal" viewBox="0 0 24 24"><path d="M2 20h.01M7 20v-4M12 20v-8M17 20V8M22 20V4"/></symbol>
+<symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+<symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8-8M17 5l2 2M14 8l2 2"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v3"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></symbol>
+<symbol id="i-server" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.01M6 17.5h.01M10 6.5h6M10 17.5h6"/></symbol>
+<symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="5" r="1.7"/><circle cx="15" cy="5" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="19" r="1.7"/><circle cx="15" cy="19" r="1.7"/></symbol>
+</svg>
+<div id="wallpaper"><div class="wp" id="wp-a"></div><div class="wp" id="wp-b"></div></div>
+<div class="wrap">
+  <div class="appbar">
+    <div class="logo"><img src="/favicon.svg" alt="TeleAgent"></div>
+    <div class="brandtxt">
+      <h1>TeleAgent <span>保活控制台</span></h1>
+      <div class="sub">会话心跳 · 每日积分 · 电源管理 · 机器状态</div>
+    </div>
+    <div class="ver" id="ver">--</div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><span class="sico"><svg class="ic"><use href="#i-users"/></svg></span><span class="stxt"><span class="sv" id="ov-online">--</span><span class="sl">在线账号</span></span></div>
+    <div class="stat"><span class="sico"><svg class="ic"><use href="#i-gift"/></svg></span><span class="stxt"><span class="sv" id="ov-points">--</span><span class="sl">当前积分</span></span></div>
+    <div class="stat"><span class="sico"><svg class="ic"><use href="#i-clock"/></svg></span><span class="stxt"><span class="sv" id="ov-next">--</span><span class="sl">下次领取</span></span></div>
+    <div class="stat"><span class="sico"><svg class="ic"><use href="#i-signal"/></svg></span><span class="stxt"><span class="sv" id="ov-health">--</span><span class="sl">平台服务</span></span></div>
+  </div>
+
+  <!-- 视图切换：概览 = 当前账号的运行态；设置 = 凭据 / 面板 / 推送 / 部署机 -->
+  <div class="tabs" role="tablist" aria-label="视图切换">
+    <button class="tab on" id="tab-dash" role="tab" aria-selected="true" aria-controls="view-dash">概览</button>
+    <button class="tab" id="tab-set" role="tab" aria-selected="false" aria-controls="view-set">设置<span class="dot" id="set-dot" hidden></span></button>
+  </div>
+
+  <!-- 账号切换：每个云电脑账号独立保活 / 积分 / 电源，配置与凭据互不影响 -->
+  <div class="acctbar">
+    <div class="chips" id="acct-chips"></div>
+    <button class="btn" id="acct-add">+ 添加账号</button>
+    <button class="btn" id="acct-manage">管理账号</button>
+  </div>
+  <div class="acct-empty" id="acct-empty">
+    还没有云电脑账号。点「<b>+ 添加账号</b>」起个名字，切到「设置」用手机号密码登录后即可保活。
+    多个账号可同时保活，领取时间自动错峰。
+  </div>
+
+  <section id="view-dash" role="tabpanel" aria-labelledby="tab-dash">
+  <div class="grid">
+    <!-- 实例保活 -->
+    <div class="card">
+      <!-- 卡片标题带当前账号名：多账号里 7935 / 7935-2 这种名字只差一位，
+           不标清楚就分不清屏幕上的数字是谁的（曾把小号当成串号） -->
+      <h2><span><i class="ico"><svg class="ic"><use href="#i-activity"/></svg></i>实例保活<span class="acctag" id="ka-acct"></span></span><span id="ka-state" class="pill p-off">未启动</span></h2>
+      <div class="big" id="ka-uptime">--</div>
+      <div class="sub" id="ka-err" style="display:none;margin:-4px 0 10px;color:var(--err)"></div>
+      <div class="row minor"><span>实例 ID</span><b id="ka-id" style="font-size:11px">--</b></div>
+      <div class="row"><span>上次活跃</span><b id="ka-last">--</b></div>
+      <div class="row minor"><span>换票轮数</span><b id="ka-hb">--</b></div>
+      <div class="row minor"><span>心跳信号</span><b id="ka-heart">--</b></div>
+      <div class="row minor"><span>自愈次数</span><b id="ka-heal">--</b></div>
+      <div class="actions">
+        <button class="btn primary" id="ka-open">🚀 打开云电脑</button>
+        <button class="btn" id="ka-toggle">暂停/恢复</button>
+        <button class="btn" id="ka-reconnect">立即保活</button>
+      </div>
+      <div class="planbox">
+        <label>保活间隔（分钟）</label>
+        <div class="planrow">
+          <input type="number" id="cfg-refresh" min="1" max="60" step="1">
+          <button class="btn" id="ka-refresh-save">保存</button>
+        </div>
+      </div>
+      <div class="sub foot">每轮先换票，再发官方 refresh + heartbeat 双信号；实例掉线/关机自动拉起，平台重启后按 3/5 分钟窗口自动复查。</div>
+    </div>
+
+    <!-- 签到积分 -->
+    <div class="card">
+      <h2><span><i class="ico"><svg class="ic"><use href="#i-gift"/></svg></i>签到积分<span class="acctag" id="pt-acct"></span></span><span id="pt-claimed" class="pill p-off">--</span></h2>
+      <div class="big" id="pt-balance">-- 积分</div>
+      <div class="spark-cap"><span>近 7 日消耗 · 分</span><b id="pt-trend-sum">--</b></div>
+      <div class="spark" id="pt-spark"></div>
+      <div class="spark-axis" id="pt-spark-axis"></div>
+      <div class="row"><span>今日获得</span><b id="pt-add" class="up">--</b></div>
+      <div class="row"><span>今日消耗</span><b id="pt-use" class="down">--</b></div>
+      <div class="row"><span>近期到期</span><b id="pt-exp">--</b></div>
+      <div class="row minor"><span>本周期</span><b id="pt-period">--</b></div>
+      <div class="row minor"><span>套餐</span><b id="pt-plan">--</b></div>
+      <div class="row"><span>下次自动领取</span><b id="pt-next">--</b></div>
+      <div class="explist" id="pt-explist"></div>
+      <div class="actions">
+        <button class="btn primary" id="pt-claim">立即领取</button>
+        <button class="btn" id="pt-refresh">刷新状态</button>
+      </div>
+      <details class="pfold" id="pt-cfg">
+        <summary><span id="pt-cfg-sum">领取设置</span></summary>
+        <label>每日领取时间（基准）· 随机范围（分钟）</label>
+        <div class="planrow">
+          <input type="time" id="cfg-time">
+          <input type="number" id="cfg-rand" min="0" max="180" step="5" style="width:78px" title="每天在此范围内随机顺延（分钟），0 = 精确按基准时间">
+          <button class="btn" id="pt-time-save">保存</button>
+        </div>
+        <div class="sub" id="pt-eff" style="margin-top:6px">--</div>
+        <label style="margin-top:10px">统计间隔（分钟）· 到期预警（天）</label>
+        <div class="planrow">
+          <input type="number" id="cfg-stats" min="1" max="120" step="1" style="width:70px" title="积分统计接口的刷新间隔，越大越省请求">
+          <input type="number" id="cfg-expwarn" min="0" max="90" step="1" style="width:70px" title="未来多少天内有积分到期就高亮/通知，0 = 关闭">
+          <button class="btn" id="pt-stats-save">保存</button>
+        </div>
+      </details>
+    </div>
+
+    <!-- 电源管理 -->
+    <div class="card" id="card-power">
+      <h2><span><i class="ico"><svg class="ic"><use href="#i-bolt"/></svg></i>电源管理</span></h2>
+      <div class="pwgrid">
+        <div class="pwl">
+          <div class="row"><span>平台服务</span><b id="pw-service">--</b></div>
+          <div class="row"><span>重启计划</span><b id="pw-plan">无</b></div>
+          <div class="actions">
+            <button class="btn danger" id="pw-restart">重启云电脑</button>
+            <button class="btn danger" id="pw-rebuild">重置云电脑服务</button>
+            <button class="btn" id="pw-queue-cancel" style="display:none">取消排队</button>
+          </div>
+        </div>
+        <div class="planbox" id="pw-plan-box">
+          <label><input type="checkbox" id="pw-plan-on"> 定时重启计划</label>
+          <div class="planrow">
+            <select id="pw-plan-mode">
+              <option value="daily">每日</option>
+              <option value="weekly">每周</option>
+            </select>
+            <select id="pw-plan-day">
+              <option value="0">周日</option><option value="1">周一</option><option value="2">周二</option>
+              <option value="3">周三</option><option value="4">周四</option><option value="5">周五</option>
+              <option value="6">周六</option>
+            </select>
+            <input type="time" id="pw-plan-time">
+            <button class="btn" id="pw-plan-save">保存计划</button>
+          </div>
+          <div class="row" id="pw-plan-hint" style="display:none"><span>提示</span><b>未登录：定时计划需登录后走平台接口</b></div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /grid -->
+
+  <!-- 日志 -->
+  <div class="logs">
+    <h2><span><i class="ico"><svg class="ic"><use href="#i-doc"/></svg></i>活动日志</span></h2>
+    <div id="logs"></div>
+  </div>
+  </section>
+
+  <!-- ============ 设置：和账号无关的配置集中在这里，不再跟账号卡混排 ============ -->
+  <section id="view-set" role="tabpanel" aria-labelledby="tab-set" hidden>
+    <div class="sechead">账号与安全<span>登录凭据按账号独立保存</span></div>
+    <div class="setgrid pair">
+
+      <!-- 账号登录（账号级） -->
+      <div class="card">
+        <h2><span><i class="ico"><svg class="ic"><use href="#i-key"/></svg></i>账号登录<span class="acctag" id="lg-acct"></span></span><span id="lg-pill" class="pill p-off">--</span></h2>
+        <div class="row"><span>当前凭据</span><b id="lg-source">--</b></div>
+        <div class="row"><span>凭据有效期</span><b id="lg-days">--</b></div>
+        <div class="row minor"><span>已存账号</span><b id="lg-account">--</b></div>
+        <div class="row minor"><span>自动续期</span><b id="lg-auto">--</b></div>
+        <div id="lg-pwd-box" class="fgrid two">
+          <input type="text" class="inp" id="lg-user" aria-label="云电脑账号用户名" placeholder="用户名" autocomplete="off">
+          <input type="password" class="inp" id="lg-pass" aria-label="云电脑账号密码" placeholder="密码" autocomplete="new-password">
+        </div>
+        <label style="font-size:12px;color:var(--sub);display:flex;align-items:center;gap:6px;margin:8px 0 0">
+          <input type="checkbox" id="lg-remember" checked> 记住密码（登录态快过期时自动重登）
+        </label>
+        <div class="actions">
+          <button class="btn primary" id="lg-login">登录获取凭据</button>
+          <button class="btn" id="lg-relogin">立即续期</button>
+          <button class="btn" id="lg-logout">清除登录</button>
+        </div>
+      </div>
+
+      <!-- 面板安全：登录本网页的账号密码（与上面 TeleAgent 账号无关） -->
+      <div class="card">
+        <h2><span><i class="ico"><svg class="ic"><use href="#i-lock"/></svg></i>面板安全</span><span id="pn-pill" class="pill p-off">--</span></h2>
+        <div class="sub" style="margin-bottom:9px">修改打开本网页所需的账号密码，写入 <code>data/config.json</code> 并立即生效；改完其他设备需重新登录。依次填用户名、当前密码、新密码、确认新密码。</div>
+        <div id="pn-legacy" style="display:none;color:var(--warn);font-size:12px;margin-bottom:6px">
+          当前密码仍是旧版无盐 sha256 存储：重设一次密码即可升级为 scrypt（更抗离线爆破）。
+        </div>
+        <div class="fgrid two">
+          <input type="text" class="inp" id="pn-user" placeholder="用户名" aria-label="面板用户名" title="面板用户名" autocomplete="username">
+          <input type="password" class="inp" id="pn-cur" placeholder="当前密码" aria-label="当前密码" autocomplete="current-password">
+          <input type="password" class="inp" id="pn-pass" placeholder="新密码（至少 8 位）" aria-label="新密码" autocomplete="new-password">
+          <input type="password" class="inp" id="pn-pass2" placeholder="再输一次新密码" aria-label="确认新密码" autocomplete="new-password">
+        </div>
+        <div class="actions">
+          <button class="btn primary" id="pn-save">保存账号密码</button>
+        </div>
+        <div class="sub foot">密码以 scrypt 加盐存储；忘记密码时设 <code>TA_PANEL_RESET=1</code> 启动一次，重新进 <code>/setup</code> 重设即可。</div>
+      </div>
+    </div>
+
+    <div class="sechead">通知推送<span>掉线 / 重启 / 积分到期事件</span></div>
+    <div class="setgrid">
+      <!-- 通知推送：企业微信自建应用 / 群机器人 -->
+      <div class="card" id="card-notify">
+        <h2><span><i class="ico"><svg class="ic"><use href="#i-bell"/></svg></i>通知推送</span><span id="nt-pill" class="pill p-off">--</span></h2>
+        <div class="row"><span>推送方式</span>
+          <select id="nt-mode">
+            <option value="app">企业微信应用</option>
+            <option value="webhook">群机器人</option>
+          </select>
+        </div>
+        <div id="nt-app" class="fgrid two">
+          <input class="inp" id="nt-corp" aria-label="企业 CorpID" placeholder="企业 CorpID（ww 开头）" autocomplete="off">
+          <input class="inp" id="nt-agent" aria-label="应用 AgentId" placeholder="应用 AgentId（如 1000002）" inputmode="numeric" autocomplete="off">
+          <input class="inp" id="nt-secret" type="password" aria-label="应用 Secret" placeholder="应用 Secret" autocomplete="new-password">
+          <input class="inp" id="nt-to" aria-label="接收人" placeholder="接收人：@all 或 zhangsan|lisi" autocomplete="off">
+        </div>
+        <div id="nt-hook" style="display:none">
+          <input class="inp" id="nt-webhook" aria-label="群机器人 Webhook" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…" autocomplete="off">
+        </div>
+        <label class="sw nt-main">
+          <input type="checkbox" id="nt-enabled"><span class="sw-track" aria-hidden="true"></span><span>启用通知（掉线 / 重启等事件推送）</span>
+        </label>
+        <div class="row"><span title="同一事件在冷却期内不会重复推送；事件自身必要间隔更长时以更长的为准">最短间隔</span>
+          <input class="inp" id="nt-cd" type="number" min="1" max="1440" step="1" inputmode="numeric"
+            aria-label="同一事件最短推送间隔（分钟）" title="单位：分钟（1–1440）" style="width:88px">
+          <span class="sub" style="margin:0">分钟</span>
+        </div>
+        <div class="evbox">
+          <div class="evhead">积分类通知<span>只控制推送，不影响领取与预警</span></div>
+          <div class="evgrid">
+            <label class="sw"><input type="checkbox" id="nt-ev-expire"><span class="sw-track" aria-hidden="true"></span><span>积分即将过期</span></label>
+            <label class="sw"><input type="checkbox" id="nt-ev-claim"><span class="sw-track" aria-hidden="true"></span><span>积分已领取</span></label>
+            <label class="sw"><input type="checkbox" id="nt-ev-fail"><span class="sw-track" aria-hidden="true"></span><span>积分领取异常</span></label>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn primary" id="nt-save">保存通知</button>
+          <button class="btn" id="nt-test">发测试消息</button>
+        </div>
+        <div class="sub" style="margin-top:7px">应用推送的三项在企微后台「应用管理 → 自建应用」里取；Secret 只显示一次，服务器出口 IP 需加进应用的「可信 IP」。</div>
+      </div>
+    </div>
+
+    <div class="sechead">运行环境<span>工具所在机器（部署机），非云电脑</span></div>
+    <div class="setgrid">
+      <!-- 部署机状态：横向仪表，三项指标并排 -->
+      <div class="card">
+        <h2><span><i class="ico"><svg class="ic"><use href="#i-server"/></svg></i>部署机状态</span><span id="sy-scope" class="pill p-off">本机</span></h2>
+        <div class="sysgrid">
+          <div>
+            <span class="sysk">CPU</span>
+            <b class="sysv" id="sy-cpu">--%</b>
+            <div class="bar"><i id="sy-cpu-bar" style="width:0"></i></div>
+          </div>
+          <div>
+            <span class="sysk">内存</span>
+            <b class="sysv" id="sy-mem">--</b>
+            <div class="bar"><i id="sy-mem-bar" style="width:0;background:linear-gradient(90deg,var(--violet),#f472b6)"></i></div>
+          </div>
+          <div>
+            <span class="sysk">磁盘</span>
+            <b class="sysv" id="sy-disk">--</b>
+            <div class="bar"><i id="sy-disk-bar" style="width:0;background:linear-gradient(90deg,var(--cyan),var(--ok))"></i></div>
+          </div>
+        </div>
+        <div class="sysmeta">
+          <div><span>主机名</span><b id="sy-host">--</b></div>
+          <div><span>系统</span><b id="sy-os">--</b></div>
+          <div><span>运行时长</span><b id="sy-uptime">--</b></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="modal" id="confirm" role="dialog" aria-modal="true" aria-labelledby="cf-title">
+  <div class="mbox">
+    <h3 id="cf-title">确认操作</h3>
+    <p id="cf-text"></p>
+    <div class="mfoot">
+      <button class="btn" id="cf-no">取消</button>
+      <button class="btn danger" id="cf-yes">确认执行</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="acct-modal" role="dialog" aria-modal="true" aria-labelledby="acct-title">
+  <div class="mbox wide">
+    <h3 id="acct-title">管理云电脑账号</h3>
+    <p style="margin-bottom:10px">按住行首手柄拖到想要的位置，决定顶部账号标签的排列（键盘可用 ↑ / ↓）。停用只暂停保活与领取，账号数据保留；删除会一并清除该账号的登录凭据与领取记录，不可恢复。</p>
+    <div id="acct-list"></div>
+    <div class="mfoot" style="margin-top:14px">
+      <button class="btn" id="acct-close">关闭</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let S = null;
+// 通知配置（服务端回填；Secret / webhook 只告知「是否已保存」，不下发明文）
+let NT = null;
+// 当前选中的云电脑账号（多账号：所有账号级请求都带 ?acct=）
+let ACCT = localStorage.getItem('ta-acct') || '';
+// 「刷新状态」的客户端冷却（服务端按账号记账，这里也要按账号重置）
+let PT_REFRESH_MS = 60000;
+let ptRefreshUntil = 0;
+let ptRefreshTimer = null;
+// 上一次渲染时用的账号：用来判断「刚切过账号」，切了就必须重填输入框
+let RENDER_ACCT = null;
+
+function withAcct(url) {
+  if (!ACCT) return url;
+  return url + (url.includes('?') ? '&' : '?') + 'acct=' + encodeURIComponent(ACCT);
+}
+function setAcct(id) {
+  ACCT = id || '';
+  localStorage.setItem('ta-acct', ACCT);
+  // 切账号必须重置日志游标并清屏，否则增量会把 A 的日志留在 B 的列表里
+  resetLogs();
+  const box = $('logs');
+  if (box) box.innerHTML = '';
+  // 冷却按账号独立：切号后新账号应能立刻刷新，不能被上一个账号的倒计时挡住
+  ptRefreshReset();
+  poll();
+  loadLogs();
+}
+
+// 壁纸轮换：与 MoviePilot 同款 TMDB 源。
+// 1 小时一张、24 张循环（一天正好一圈）；尺寸按屏幕选：手机 w780 单张约 90KB，
+// 桌面 w1280 约 200KB，一小时 200KB 比原来 5 分钟一张原图（16MB/h）省两个数量级。
+// 系统开了「省流量」就只留一张不轮换。
+const WP_INTERVAL_MS = 60 * 60 * 1000;
+const WP_SAVE_DATA = !!(navigator.connection && navigator.connection.saveData);
+let WP_SIZE = '';
+const wpSize = () => window.innerWidth <= 760 ? 'w780' : 'w1280';
+let WP_URLS = [], WP_IDX = -1, WP_SHOW_A = true, WP_LAST_AT = 0;
+async function loadWallpaper() {
+  try {
+    WP_SIZE = wpSize(); // 窗口从桌面缩到手机（或反向）后按当前宽度重新取图
+    const r = await fetch('/api/wallpaper?w=' + WP_SIZE);
+    if (!r.ok) return;
+    const j = await r.json();
+    const urls = (j && j.urls) || [];
+    if (!Array.isArray(urls) || !urls.length) return;
+    WP_URLS = urls;
+    rotateWallpaper();
+  } catch (e) { /* 壁纸失败不影响面板 */ }
+}
+function rotateWallpaper() {
+  if (!WP_URLS.length) return;
+  if (WP_SIZE && WP_SIZE !== wpSize()) { loadWallpaper(); return; }
+  WP_LAST_AT = Date.now();
+  WP_IDX = (WP_IDX + 1) % WP_URLS.length;
+  let url = WP_URLS[WP_IDX];
+  // URL 直接拼进 CSS url()：非 http(s) 或含引号的地址会破坏样式声明甚至注入 CSS
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return;
+    url = u.href;
+  } catch { return; }
+  const next = $(WP_SHOW_A ? 'wp-b' : 'wp-a');
+  const prev = $(WP_SHOW_A ? 'wp-a' : 'wp-b');
+  const img = new Image();
+  img.onload = () => {
+    // 暗色遮罩压在图上，保证白字在亮色剧照上也读得清
+    next.style.backgroundImage = `linear-gradient(180deg,rgba(9,7,18,.55),rgba(9,7,18,.66)),url("${url}")`;
+    next.classList.add('show');
+    if (prev) prev.classList.remove('show');
+    WP_SHOW_A = !WP_SHOW_A;
+  };
+  img.src = url;
+}
+loadWallpaper();
+// 页面在后台（锁屏 / 切到别的 app）不换图，白下原图纯属浪费；
+// 切回来时若已超过一个间隔，立刻补一张，观感上还是「回来就有新图」。
+setInterval(() => {
+  if (document.hidden || WP_SAVE_DATA || WP_URLS.length < 2) return;
+  rotateWallpaper();
+}, WP_INTERVAL_MS);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (!WP_URLS.length) { loadWallpaper(); return; }
+  if (!WP_SAVE_DATA && Date.now() - WP_LAST_AT >= WP_INTERVAL_MS) rotateWallpaper();
+});
+
+// 轮询序号：用来丢弃「过时」的响应
+let POLL_SEQ = 0;
+let ACCT_BAR_SIG = '';
+
+// 日志增量渲染状态：LOG_LAST = "时间戳|id"。只按时间戳严格比较会漏掉同一秒内的
+// 后续条目（实测一秒最多 55 条），必须带 id；重启后 id 归零但时间戳更大，仍然安全。
+// LOG_KEY_SET 同样带 id，避免同秒同文案的日志被误判为重复。
+let LOG_LAST = '';
+let LOG_KEYS = [];
+const LOG_KEY_SET = new Set();
+
+async function poll() {
+  const seq = ++POLL_SEQ;
+  const acct = ACCT; // 这一发问的是哪个账号
+  try {
+    const r = await fetch(withAcct('/api/status'));
+    // 会话过期 / 在别的设备改了密码 → 401。旧实现把 {"ok":false} 当状态渲染，
+    // render() 抛错后页面永久停在最后一帧，看着像「卡死」。
+    if (r.status === 401) { location.href = '/login'; return; }
+    const data = await r.json();
+    // 串号防护：请求发出到返回之间，用户可能已经切到别的账号（3 秒一轮 + 切换会立刻再发一发），
+    // 旧的慢响应后到就会把 A 的积分/实例铺到 B 的卡片里。两个条件都不满足才采用：
+    //   ① 这是最新发出的一发（seq 未被超越）② 返回时选中的账号仍是发出时那个
+    if (seq !== POLL_SEQ || acct !== ACCT) return;
+    S = data;
+    // 服务端回落到「第一个启用的账号」时，前端要跟着选中它，否则 ?acct 一直是空
+    if (S.account && S.account.id && S.account.id !== ACCT) {
+      ACCT = S.account.id;
+      localStorage.setItem('ta-acct', ACCT);
+      // 首屏时 ACCT 是空串，先发出的那次 loadLogs 会按「账号已变」被丢弃，
+      // 于是日志区要空等到下一个 5 秒周期。这里补一发。
+      loadLogs();
+    }
+    renderAcctBar();
+    // 删掉最后一个账号后，/api/status 不再带 auth/keepalive/points 等节。
+    // 不复位的话概览会继续显示上一个账号的余额与保活状态，像「没账号但还在跑」。
+    if (S.no_account) { resetOverview(); setNeedDot(); return; }
+    render();
+  } catch (e) {
+    // 不要把渲染异常吞掉：控制台留痕，界面保持上一次状态继续轮询
+    console.error('[render]', e);
+  }
+}
+// 轮询：页面在后台时不跑（手机上切走还每 3 秒拉一次，白耗流量和电量），
+// 切回来立刻补一发，不会看到过期状态。
+let pollTimer = setInterval(poll, 3000);
+let logTimer = setInterval(loadLogs, 5000);
+document.addEventListener('visibilitychange', () => {
+  clearInterval(pollTimer);
+  clearInterval(logTimer);
+  if (document.hidden) return;
+  poll();
+  loadLogs();
+  pollTimer = setInterval(poll, 3000);
+  logTimer = setInterval(loadLogs, 5000);
+});
+poll();
+loadLogs();
+
+// 没有账号时把上一账号残留的概览数据全部清掉，避免「无账号但余额还在」的假象
+function resetOverview() {
+  const plain = ['ov-online','ov-points','ov-next','ov-health','ka-uptime','ka-id','ka-last','ka-hb','ka-heart',
+    'ka-heal','pt-trend-sum','pt-add','pt-use','pt-exp','pt-period','pt-plan','pt-next','pw-service','pw-plan',
+    'lg-source','lg-days','lg-account','lg-auto','pt-eff','pt-cfg-sum'];
+  plain.forEach((id) => { const e = $(id); if (e) e.textContent = id === 'pw-plan' ? '无' : '--'; });
+  const bal = $('pt-balance'); if (bal) bal.textContent = '-- 积分';
+  ['ka-state','pt-claimed','lg-pill'].forEach((id) => {
+    const e = $(id); if (e) { e.className = 'pill p-off'; e.textContent = '--'; }
+  });
+  ['pt-spark','pt-spark-axis','pt-explist','logs'].forEach((id) => {
+    const e = $(id); if (e) e.innerHTML = '';
+  });
+  // 只清 DOM 不清游标：LOG_LAST 还是旧账号的，增量分支永远取不到新行，
+  // 日志区就一直空白，连「暂无日志」都不显示
+  if (typeof resetLogs === 'function') resetLogs();
+  const axEl = $('pt-spark-axis'); if (axEl) { axEl.dataset.key = ''; axEl.dataset.built = ''; }
+  const err = $('ka-err'); if (err) err.style.display = 'none';
+  ACCT_BAR_SIG = '';
+}
+
+// 顶部账号芯片：绿点=已登录保活中，红点=未登录，灰点=已停用
+function renderAcctBar() {
+  const list = (S && S.accounts) || [];
+  // 3 秒轮询会反复调用；内容没变时别重建 DOM，否则每轮都把键盘焦点和 title 气泡清掉
+  const sig = JSON.stringify([ACCT, list.map((a) => [a.id, a.name, a.enabled, a.auth_ok, a.balance,
+    a.used_today, a.expiring_total, a.expiring_date])]);
+  if (sig === ACCT_BAR_SIG) return;
+  ACCT_BAR_SIG = sig;
+  $('acct-chips').innerHTML = list.map((a) => {
+    const st = !a.enabled ? 'off' : (a.auth_ok ? 'ok' : 'err');
+    // 悬浮说明：不切账号也能看到各账号的余额 / 今日消耗 / 最近到期
+    const tip = [
+      a.balance != null ? `余额 ${a.balance}` : '',
+      a.used_today != null ? `今日消耗 ${fmtNum(a.used_today)}` : '',
+      a.expiring_total ? `${shortDate(a.expiring_date)} 到期 ${fmtNum(a.expiring_total)}` : '',
+    ].filter(Boolean).join(' · ');
+    return `<div class="chip ${a.id === ACCT ? 'on' : ''}" data-id="${a.id}" role="tab" tabindex="0"`
+      + ` aria-selected="${a.id === ACCT}"${tip ? ` title="${esc(tip)}"` : ''}>`
+      + `<span class="st ${st}"></span>${esc(a.name)}${a.enabled ? '' : '（停用）'}`
+      + '</div>';
+  }).join('') || '<span class="sub" style="margin:0">还没有账号</span>';
+  $('acct-empty').style.display = list.length ? 'none' : 'block';
+  $('acct-chips').querySelectorAll('.chip').forEach((el) => {
+    const pick = () => { if (el.dataset.id !== ACCT) setAcct(el.dataset.id); };
+    el.onclick = pick;
+    // 芯片是可点击的 div：补键盘操作，否则只能鼠标切账号
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
+    });
+  });
+}
+
+$('acct-add').onclick = async () => {
+  // 先在前端拦一道：到上限时不要让人把名字敲完才收到 400
+  const cap = (S && S.max_accounts) || 20;
+  const cnt = ((S && S.accounts) || []).length;
+  if (cnt >= cap) return toast(`已达上限 ${cap} 个账号`, false);
+  const name = prompt('新账号名称（例如「家里的云电脑」或手机号后四位）：');
+  if (name === null) return;
+  const r = await post('/api/accounts', { name });
+  if (!r.ok) return toast(r.error || '添加失败', false);
+  toast('已添加账号，切换到该账号后登录手机号密码', true);
+  setAcct(r.account.id);
+};
+
+$('acct-close').onclick = () => shutModal($('acct-modal'));
+$('acct-manage').onclick = () => { renderAcctManage(); openModal($('acct-modal')); };
+
+// ---- 视图切换：概览 / 设置 ----
+// 概览只留「当前账号在跑什么」（保活 / 积分 / 电源）；
+// 凭据、面板密码、通知、部署机这些与账号无关或极少改的，统一收进设置。
+// 选择记在本地，刷新后仍停在同一页；默认概览。
+let VIEW = localStorage.getItem('ta-view') === 'set' ? 'set' : 'dash';
+function setView(v) {
+  if (v !== 'dash' && v !== 'set') v = 'dash';
+  VIEW = v;
+  try { localStorage.setItem('ta-view', v); } catch (e) {}
+  [['dash', 'tab-dash', 'view-dash'], ['set', 'tab-set', 'view-set']].forEach(([k, tid, vid]) => {
+    const t = $(tid), s = $(vid);
+    if (t) { t.classList.toggle('on', k === v); t.setAttribute('aria-selected', k === v ? 'true' : 'false'); }
+    if (s) s.hidden = k !== v;
+  });
+}
+$('tab-dash').onclick = () => setView('dash');
+$('tab-set').onclick = () => setView('set');
+setView(VIEW);
+
+// 设置里还有「该配没配」的事（当前账号没登录 / 面板没设密码 / 通知开了但缺参数）时，
+// Tab 上点一颗小黄点，省得每次都切进去翻一遍。都配好了就不打扰。
+function setNeedDot() {
+  const d = $('set-dot');
+  if (!d) return;
+  const needLogin = !!(S && S.account && S.account.id && S.auth && !S.auth.ok);
+  const noPanel = !!(S && S.panel && !S.panel.enabled);
+  // 全新安装时 normalizeNotify 会把 enabled 默认成 true，但用户从没配置过通知，
+  // 不能因此就给「设置」Tab 亮黄点。只有真的填过参数才算「该配没配」。
+  const ntConfigured = !!(NT && (NT.has_webhook || NT.corpId || NT.has_secret));
+  const ntBroken = !!(NT && NT.enabled && ntConfigured && !(NT.mode === 'app'
+    ? (NT.corpId && NT.agentId && NT.has_secret)
+    : NT.has_webhook));
+  const tips = [needLogin ? '当前账号未登录' : '', noPanel ? '面板未设密码' : '', ntBroken ? '通知配置不完整' : ''].filter(Boolean);
+  d.hidden = !tips.length;
+  // 状态恢复正常后要清掉旧提示，否则悬浮 Tab 仍显示「当前账号未登录」
+  d.parentNode.title = tips.length ? tips.join(' · ') : '';
+}
+
+// 拖拽排序：Pointer Events 同时覆盖鼠标与触屏。拖动时只给行加视觉位移和落点提示线，
+// 松手才一次性提交完整 id 排列，避免边拖边重排 DOM 造成行跳动/落点漂移。
+let ACD = null; // { id, name, row, x0, y0, active, drop }
+let REORDER_SEQ = 0;
+function submitAccountOrder(ids, msg, focusId) {
+  const seq = ++REORDER_SEQ;
+  return post('/api/accounts/reorder', { ids }).then((r) => {
+    // 连续拖动/键盘移动时只采用最后一次响应，慢响应不能覆盖新顺序
+    if (seq !== REORDER_SEQ) return false;
+    if (!r.ok) {
+      toast('排序失败：' + (r.error || '未知'), false);
+      renderAcctManage(); // 后端拒绝时把界面恢复成服务端原顺序
+      if (focusId) restoreHandleFocus(focusId);
+      return false;
+    }
+    // 立即用返回的新清单重画芯片与弹窗，不等下一次 3 秒轮询
+    if (Array.isArray(r.accounts)) S.accounts = r.accounts;
+    renderAcctBar();
+    renderAcctManage();
+    if (focusId) restoreHandleFocus(focusId);
+    if (msg) toast(msg, true);
+    return true;
+  }).catch((e) => {
+    toast('排序失败：' + ((e && e.message) || '网络异常'), false);
+    renderAcctManage();
+    if (focusId) restoreHandleFocus(focusId);
+    return false;
+  });
+}
+function restoreHandleFocus(id) {
+  const h = Array.from(($('acct-list') || document).querySelectorAll('.achandle'))
+    .find((el) => el.parentNode && el.parentNode.dataset.id === id);
+  if (h && h.focus) h.focus();
+}
+// 键盘可达：焦点在手柄上时用 ↑ / ↓ 逐位移动（不显示按钮，界面更干净）
+function moveAccountBy(id, delta) {
+  const list = (S && S.accounts) || [];
+  const from = list.findIndex((a) => a.id === id);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= list.length) return;
+  const ids = list.map((a) => a.id);
+  [ids[from], ids[to]] = [ids[to], ids[from]];
+  submitAccountOrder(ids, `已把「${list[from].name}」移到第 ${to + 1} 位`, id);
+}
+function acctDropAt(y) {
+  if (!ACD) return null;
+  const rows = Array.from($('acct-list').querySelectorAll('.amrow[data-id]'))
+    .filter((r) => r.dataset.id !== ACD.id);
+  if (!rows.length) return null;
+  // 取第一个底边在指针下方的行；指针落在两行之间时归到上一行之后。
+  let target = null;
+  for (const r of rows) {
+    const b = r.getBoundingClientRect();
+    if (y < b.bottom) { target = r; break; }
+  }
+  if (!target) target = rows[rows.length - 1];
+  const b = target.getBoundingClientRect();
+  return { id: target.dataset.id, before: y < b.top + b.height / 2 };
+}
+function acctMarkDrop(drop) {
+  $('acct-list').querySelectorAll('.drop-before,.drop-after')
+    .forEach((r) => r.classList.remove('drop-before', 'drop-after'));
+  if (!drop) return;
+  const row = Array.from($('acct-list').querySelectorAll('.amrow[data-id]'))
+    .find((r) => r.dataset.id === drop.id);
+  if (row) row.classList.add(drop.before ? 'drop-before' : 'drop-after');
+}
+function acctDragMove(e) {
+  if (!ACD) return;
+  const dy = e.clientY - ACD.y0, dx = e.clientX - ACD.x0;
+  if (!ACD.active) {
+    if (Math.abs(dy) < 4 && Math.abs(dx) < 4) return;
+    ACD.active = true;
+    ACD.row.classList.add('dragging');
+    document.body.classList.add('acct-drag');
+  }
+  e.preventDefault();
+  ACD.row.style.transform = `translateY(${dy}px)`;
+  ACD.drop = acctDropAt(e.clientY);
+  acctMarkDrop(ACD.drop);
+}
+function acctDragEnd(e) {
+  if (!ACD) return;
+  const d = ACD;
+  const cancelled = !!e && e.type === 'pointercancel';
+  ACD = null;
+  window.removeEventListener('pointermove', acctDragMove);
+  window.removeEventListener('pointerup', acctDragEnd);
+  window.removeEventListener('pointercancel', acctDragEnd);
+  document.body.classList.remove('acct-drag');
+  d.row.classList.remove('dragging');
+  d.row.style.transform = '';
+  $('acct-list').querySelectorAll('.drop-before,.drop-after')
+    .forEach((r) => r.classList.remove('drop-before', 'drop-after'));
+  // 系统手势/来电打断拖拽时只清理视觉，绝不能把「取消」当成「放到这里」
+  if (cancelled) { if (d.active) renderAcctManage(); return; }
+  if (!d.active || !d.drop || d.drop.id === d.id) {
+    if (d.active) renderAcctManage(); // 拖回原位也要清掉残留状态
+    return;
+  }
+  const ids = ((S && S.accounts) || []).map((a) => a.id).filter((id) => id !== d.id);
+  const at = ids.indexOf(d.drop.id);
+  if (at < 0) return renderAcctManage();
+  const pos = d.drop.before ? at : at + 1;
+  ids.splice(pos, 0, d.id);
+  submitAccountOrder(ids, `已把「${d.name}」移到第 ${pos + 1} 位`);
+}
+function renderAcctManage() {
+  ACD = null;
+  const list = (S && S.accounts) || [];
+  if (!list.length) {
+    $('acct-list').innerHTML = '<div class="amrow"><span class="nm">还没有账号</span></div>';
+    return;
+  }
+  $('acct-list').innerHTML = list.map((a, i) => `
+    <div class="amrow" data-id="${a.id}">
+      <span class="achandle" role="button" tabindex="0" aria-label="拖动排序：${esc(a.name)}" title="拖动排序（↑ / ↓）"><svg class="ic"><use href="#i-grip"/></svg></span>
+      <span class="nm"><b class="ord">${i + 1}</b>${esc(a.name)}
+        <span class="meta">${a.auth_ok ? '已登录' : '未登录'}${a.account_masked ? ' · ' + esc(a.account_masked) : ''}${a.enabled ? '' : ' · 已停用'}</span>
+      </span>
+      <button class="btn" data-act="rename" data-id="${a.id}">改名</button>
+      <button class="btn" data-act="toggle" data-id="${a.id}">${a.enabled ? '停用' : '启用'}</button>
+      <button class="btn danger" data-act="delete" data-id="${a.id}">删除</button>
+    </div>`).join('');
+  $('acct-list').querySelectorAll('button[data-act]').forEach((btn) => {
+    btn.onclick = () => acctManageAction(btn.dataset.act, btn.dataset.id);
+  });
+  $('acct-list').querySelectorAll('.achandle').forEach((h) => {
+    const id = h.parentNode.dataset.id;
+    h.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      moveAccountBy(id, e.key === 'ArrowUp' ? -1 : 1);
+    });
+    h.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || ACD) return;
+      const item = ((S && S.accounts) || []).find((a) => a.id === id);
+      if (!item) return;
+      ACD = { id, name: item.name, row: h.parentNode, x0: e.clientX, y0: e.clientY,
+        active: false, drop: null };
+      e.preventDefault(); // 不选中文字、不触发触屏滚动
+      // 鼠标没有隐式捕获：拖到窗口外松手时 pointerup 不会到 window，
+      // 不加捕获会让全局 grabbing 状态和 ACD 永久卡住。
+      if (h.setPointerCapture) { try { h.setPointerCapture(e.pointerId); } catch {} }
+      window.addEventListener('pointermove', acctDragMove);
+      window.addEventListener('pointerup', acctDragEnd);
+      window.addEventListener('pointercancel', acctDragEnd);
+      h.addEventListener('lostpointercapture', acctDragEnd, { once: true });
+    });
+  });
+}
+
+async function acctManageAction(act, id) {
+  const item = ((S && S.accounts) || []).find((a) => a.id === id);
+  if (!item) return;
+  if (act === 'rename') {
+    const name = prompt('新的账号名称：', item.name);
+    if (name === null) return;
+    const r = await post(`/api/accounts/${id}/rename`, { name });
+    if (!r.ok) return toast(r.error || '改名失败', false);
+    toast('已改名', true);
+  } else if (act === 'toggle') {
+    const r = await post(`/api/accounts/${id}/enabled`, { enabled: !item.enabled });
+    if (!r.ok) return toast(r.error || '操作失败', false);
+    toast(item.enabled ? '已停用（保活与领取已暂停）' : '已启用', true);
+  } else if (act === 'delete') {
+    shutModal($('acct-modal'));
+    return confirmBox('删除账号', `将删除「${item.name}」及其登录凭据、领取记录，不可恢复。确定继续？`, async () => {
+      const r = await post(`/api/accounts/${id}/delete`, { confirm: 'DELETE' });
+      if (!r.ok) return toast(r.error || '删除失败', false);
+      toast(r.warning || '已删除账号', !r.warning);
+      if (r.warning) alert(r.warning);
+      // 走 setAcct 而不是直接改 ACCT：否则日志游标/刷新冷却/到期缓存
+      // 会停留在被删账号上，新账号的日志还会被旧游标过滤掉。
+      if (ACCT === id) setAcct('');
+      else poll();
+    });
+  }
+  renderAcctManage();
+  poll();
+}
+
+function render() {
+  // 任一字段缺失（老版本 API / 接口临时降级 / 账号刚删除）都不能让整页渲染抛错中断：
+  // 旧实现直接解构后 ka.state，一处 undefined 就让后面所有卡片停在上一屏。
+  const { auth = {}, keepalive: ka = {}, points: pt = {}, power: pw = {}, system: sy = {}, scheduler: sc = {} } = S || {};
+  // 版本与更新日期：built_at 由镜像构建时写入，源码直跑时为空，此时如实显示「源码运行」
+  const av = S.version || {};
+  const verEl = $('ver');
+  if (verEl) {
+    // 只显示「版本 · 更新日期」，提交号不上页面（太长且对使用者无意义，需要时看日志/镜像 label）
+    verEl.textContent = `v${av.version || '--'} · ${av.built_at || '源码运行'}`;
+    verEl.title = av.built_at
+      ? `镜像构建于 ${av.built_at}\n运行环境 Node ${av.node || '-'}`
+      : `源码运行，未经镜像构建\n运行环境 Node ${av.node || '-'}`;
+  }
+  // 卡片归属的账号名：多账号（尤其 7935 / 7935-2）时，让每张卡自己说清「我是谁的数据」
+  const curName = (S.account && S.account.name) || '';
+  const acctTip = S.account && S.account.id ? `账号 ${curName}（${S.account.id}）` : '';
+  [['ka-acct', '实例保活'], ['pt-acct', '签到积分'], ['lg-acct', '账号登录']].forEach(([id, label]) => {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = curName ? ' · ' + curName : '';
+    el.title = acctTip ? `${label}这张卡的数字属于：${acctTip}` : '';
+  });
+  // 下面这些输入框只在「空的」时候才用服务端值填充（避免 3 秒轮询覆盖用户正在输入的内容），
+  // 副作用是切换账号后仍显示上一个账号的数字 —— 从 A(1800s) 切到 B(600s) 还是写 1800，
+  // 看着像配置串了。所以账号一变就先清空，让它们按新账号重新填一遍。
+  if (RENDER_ACCT !== ACCT) {
+    ['cfg-time', 'cfg-rand', 'cfg-refresh', 'pw-plan-time', 'cfg-stats', 'cfg-expwarn'].forEach((id) => {
+      const el = $(id);
+      if (el && document.activeElement !== el) el.value = '';
+    });
+    // 登录框也必须清：留在里面的是上一个账号的手机号/密码，
+    // 用户只补一个密码点登录，就会把 A 的凭据写进 B 的槽位
+    const lu = $('lg-user');
+    if (lu && document.activeElement !== lu) lu.value = '';
+    const lp = $('lg-pass');
+    if (lp) lp.value = '';
+    RENDER_ACCT = ACCT;
+  }
+  // 面板安全
+  if (S.panel) {
+    const pn = $('pn-pill');
+    pn.className = 'pill ' + (S.panel.enabled ? 'p-ok' : 'p-warn');
+    pn.textContent = S.panel.enabled ? '已启用' : '未设密码';
+    if (!$('pn-user').value) $('pn-user').value = S.panel.user || '';
+    $('pn-cur').placeholder = S.panel.enabled ? '当前密码（必填）' : '未设密码，首次可留空';
+    if ($('pn-legacy')) $('pn-legacy').style.display = S.panel.legacyHash ? 'block' : 'none';
+  }
+  // 保活
+  const pill = $('ka-state');
+  const map = { online:['p-ok','保活中'], starting:['p-warn','启动中'], healing:['p-warn','自愈中'], error:['p-err','异常'], off:['p-off','已停'] };
+  let [cls, txt] = map[ka.state] || ['p-off', '--'];
+  // healing 有三种成因：实例掉线在拉起 / 平台重启中 / 重置中。
+  // 只显示「自愈中」会让「重启后等复查」看起来像无限自愈。
+  if (ka.state === 'healing') {
+    if (ka.healing_reason === 'restart') txt = '重启中';
+    else if (ka.healing_reason === 'rebuild') txt = '重置中';
+    const at = ka.recheck_at ? new Date(ka.recheck_at) : null;
+    pill.title = (at && !isNaN(at.getTime()))
+      ? `${txt}：约 ${at.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 自动复查，通过即恢复在线`
+      : `${txt}：实例未在运行，正在自动拉起`;
+  } else {
+    pill.title = '';
+  }
+  // 异常状态必须给原因：之前只显示「异常」，实例又是空，用户只能猜是面板坏了还是账号坏了
+  const kaErr = ka.keepalive_error || '';
+  if (ka.state === 'error') pill.title = kaErr ? '最近一次失败：' + kaErr : '保活失败，原因未记录';
+  pill.className = 'pill ' + cls; pill.textContent = txt;
+  const errEl = $('ka-err');
+  if (errEl) {
+    if (ka.state === 'error' && kaErr) { errEl.textContent = '最近一次失败：' + kaErr; errEl.style.display = ''; }
+    else { errEl.textContent = ''; errEl.style.display = 'none'; }
+  }
+  // 没有实例时不要把「--」留给用户脑补，直接说清楚现在是什么状况
+  const noIns = !ka.instance_id && !ka.instance_status_text;
+  $('ka-uptime').textContent = ka.instance_status_text
+    || (ka.state === 'online' ? '运行中' : (noIns && ka.state === 'error' ? '无实例' : '--'));
+  // 云电脑详情（instance API 返回，字段有则显示）
+  $('ka-id').textContent = ka.instance_id || '--';
+  $('ka-hb').textContent = ka.cycles != null ? ka.cycles + ' 轮' : '--';
+  $('ka-heart').textContent = ka.heartbeats != null ? `${ka.heartbeats} 轮（refresh+heartbeat）` : '--';
+  $('ka-heal').textContent = ka.healed != null ? ka.healed + ' 次' : '--';
+  $('ka-last').textContent = ka.last_ticket_text || '--';
+  // 积分
+  $('pt-balance').textContent = pt.balance != null ? pt.balance + ' 积分' : (pt.error ? '获取失败' : '--');
+  $('pt-plan').textContent = pt.plan || '--';
+  $('pt-next').textContent = nextClaimLabel(sc);
+  renderPoints(pt);
+  const cp = $('pt-claimed');
+  if (sc.claiming) { cp.className='pill p-warn'; cp.textContent='领取中…'; }
+  else if (sc.last_claim_date === todayCN()) { cp.className='pill p-ok'; cp.textContent='今日已领'; }
+  else { cp.className='pill p-warn'; cp.textContent='待领取'; }
+  // 电源
+  $('pw-restart').disabled = !auth.ok;
+  $('pw-rebuild').disabled = !auth.ok;
+  // 平台服务状态
+  const ss = (ka.service_status || {});
+  $('pw-service').textContent = ss.ok ? '正常' : (ss.error ? '异常：' + ss.error.slice(0, 40) : '--');
+  $('pw-service').style.color = ss.ok ? 'var(--ok)' : (ss.error ? 'var(--err)' : '');
+  // 排队中显示「取消排队」
+  const queued = ka.instance_status === 5;
+  $('pw-queue-cancel').style.display = queued ? 'inline-block' : 'none';
+  $('pw-queue-cancel').disabled = !auth.ok;
+  const plan = pw.restart_plan || { enabled: false, mode: 'daily', time: '04:30', weekday: 0 };
+  $('pw-plan').textContent = pw.restart_plan_text || '无';
+  // 计划控件（编辑中不覆盖；未登录时禁用）
+  const planBox = $('pw-plan-box');
+  const editing = document.activeElement && planBox.contains(document.activeElement);
+  const planLocked = !auth.ok;
+  $('pw-plan-hint').style.display = planLocked ? 'flex' : 'none';
+  ['pw-plan-on', 'pw-plan-mode', 'pw-plan-day', 'pw-plan-time', 'pw-plan-save'].forEach((id) => { $(id).disabled = planLocked; });
+  if (!editing) {
+    $('pw-plan-on').checked = !!plan.enabled;
+    $('pw-plan-mode').value = plan.mode;
+    $('pw-plan-day').value = String(plan.weekday);
+    if (!$("pw-plan-time").value) $('pw-plan-time').value = plan.time;
+  }
+  $('pw-plan-day').style.display = $('pw-plan-mode').value === 'weekly' ? '' : 'none';
+  // 机器
+  // uptime_scope=host 表示「容器里读不到 PID 1 启动时刻，退回的是宿主机开机时长」，标注一下免得误读
+  $('sy-uptime').textContent = (sy.uptime_text || '--')
+    + (sy.scope === 'docker' && sy.uptime_scope === 'host' ? '（宿主）' : '');
+  $('sy-cpu').textContent = (sy.cpu_pct != null ? sy.cpu_pct : '--') + '%';
+  $('sy-cpu-bar').style.width = (sy.cpu_pct || 0) + '%';
+  $('sy-mem').textContent = (sy.mem_used_gb != null && sy.mem_total_gb != null)
+    ? `${sy.mem_used_gb} / ${sy.mem_total_gb} GB (${sy.mem_pct}%)` : '--';
+  $('sy-mem-bar').style.width = (sy.mem_pct || 0) + '%';
+  $('sy-disk').textContent = (sy.disk_free_gb != null && sy.disk_total_gb != null)
+    ? `剩 ${sy.disk_free_gb} / ${sy.disk_total_gb} GB (${sy.disk_pct}%)` : '--';
+  $('sy-disk-bar').style.width = (sy.disk_pct || 0) + '%';
+  $('sy-host').textContent = sy.hostname || '--';
+  $('sy-os').textContent = sy.platform || '--';
+  $('lg-days') && ($('lg-days').textContent = auth.ok ? `${auth.expires_text}（剩 ${auth.days_left} 天）` : (auth.error || '未加载'));
+  const scopeMap = { local: '本机', docker: '容器' };
+  $('sy-scope').textContent = scopeMap[sy.scope] || '本机';
+  // 登录
+  const lp = $('lg-pill');
+  if (auth.ok) { lp.className = 'pill p-ok'; lp.textContent = auth.has_password ? '密码登录' : 'JWT 文件'; }
+  else { lp.className = 'pill p-err'; lp.textContent = '未加载'; }
+  const srcMap = { 'jwt-file': '登录落盘', 'password-login': '账号密码登录', none: '未加载' };
+  $('lg-source').textContent = srcMap[auth.source] || auth.source;
+  $('lg-account').textContent = auth.account_masked || '未保存';
+  $('lg-auto').textContent = auth.relogin_check_text || '未配置';
+  $('lg-relogin').disabled = !auth.has_password;
+  if (!$('cfg-time').value) $('cfg-time').value = sc.claim_time;
+  if ($('cfg-rand').value === '') $('cfg-rand').value = sc.claim_random_min != null ? sc.claim_random_min : 30;
+  // 实际生效时间：daily 模式每天不同，这里显示的是「下一次真正触发的时刻」
+  const span = sc.claim_random_min || 0;
+  const off = sc.offset_min;
+  if (sc.claim_jitter_mode === 'fixed') {
+    $('pt-eff').textContent = `每天固定 ${sc.effective_time || sc.claim_time}（账号固定偏移 +${off || 0} 分）`;
+  } else if (!span) {
+    $('pt-eff').textContent = `每天固定 ${sc.claim_time}，未启用随机`;
+  } else {
+    $('pt-eff').textContent = `下次实际 ${sc.effective_time || '--'}（${sc.claim_time} + 随机 ${off == null ? '?' : off} 分，范围 0~${span} 分，每天重新抽）`;
+  }
+  // 折叠标题上保留关键信息：不展开也知道基准几点、随机多少
+  const cfgSum = $('pt-cfg-sum');
+  if (cfgSum) cfgSum.textContent = `领取设置 · ${sc.claim_time || '--'}${span ? ` 起随机 ${span} 分` : ' 固定'}`;
+  // 界面上按「分钟」输入，内部仍存秒（refresh_sec 是持久化字段，改单位会牵连历史配置与通知文案）
+  if (!$('cfg-refresh').value) $('cfg-refresh').value = Math.round((ka.refresh_sec || 1800) / 60);
+  if (!$('cfg-stats').value) $('cfg-stats').value = sc.stats_minutes != null ? sc.stats_minutes : 10;
+  if ($('cfg-expwarn').value === '') $('cfg-expwarn').value = sc.expire_warn_days != null ? sc.expire_warn_days : 7;
+  // 顶部概览：一眼看到全局状态，不必逐张卡翻
+  const all = Array.isArray(S.accounts) ? S.accounts : [];
+  const onlineN = all.filter((a) => a.enabled !== false && a.keepalive_state === 'online').length;
+  const ov = (id, text) => { const e = $(id); if (e) e.textContent = text; };
+  ov('ov-online', all.length ? `${onlineN}/${all.length}` : '--');
+  ov('ov-points', pt.balance != null ? String(pt.balance) : '--');
+  ov('ov-next', nextClaimHHMM(sc));
+  ov('ov-health', ss.ok ? '正常' : (ss.error ? '异常' : '--'));
+  const he = $('ov-health');
+  if (he) he.style.color = ss.ok ? 'var(--ok)' : (ss.error ? 'var(--err)' : 'var(--sub)');
+  setNeedDot();
+}
+
+// 概览「下次领取」只显示时:分。以前对 toLocaleString 文本 slice(-5)，
+// "2026/11/25 08:10:00" 会被截成 "10:00"（分:秒），看着像上午十点，
+// 现在优先用后端算好的 hhmm，退化路径也显式取「时分」而不是末尾五位。
+function nextClaimHHMM(sc) {
+  if (!sc) return '--';
+  if (sc.next_claim_hhmm) return String(sc.next_claim_hhmm).slice(0, 5);
+  const iso = sc.next_claim_at ? Date.parse(sc.next_claim_at) : NaN;
+  if (Number.isFinite(iso)) {
+    const d = new Date(iso + 8 * 3600000);
+    return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+  }
+  const m = sc.next_claim_text ? /(\d{1,2}):(\d{2})(?::\d{2})?/.exec(String(sc.next_claim_text)) : null;
+  return m ? `${String(m[1]).padStart(2, '0')}:${m[2]}` : '--';
+}
+
+// 卡片里的「下次自动领取」：带上「今天/明天」更好判断，比完整时间戳省一半宽度
+function nextClaimLabel(sc) {
+  if (!sc) return '--';
+  const iso = sc.next_claim_at ? Date.parse(sc.next_claim_at) : NaN;
+  if (!Number.isFinite(iso)) return sc.next_claim_text || '--';
+  const bj = new Date(iso + 8 * 3600000);
+  const hhmm = `${String(bj.getUTCHours()).padStart(2, '0')}:${String(bj.getUTCMinutes()).padStart(2, '0')}`;
+  const nowBj = new Date(Date.now() + 8 * 3600000);
+  const diff = Math.round(
+    (Date.UTC(bj.getUTCFullYear(), bj.getUTCMonth(), bj.getUTCDate())
+      - Date.UTC(nowBj.getUTCFullYear(), nowBj.getUTCMonth(), nowBj.getUTCDate())) / 86400000
+  );
+  if (diff === 0) return `今天 ${hhmm}`;
+  if (diff === 1) return `明天 ${hhmm}`;
+  if (diff === 2) return `后天 ${hhmm}`;
+  if (diff === -1) return `昨天 ${hhmm}`;
+  return `${String(bj.getUTCMonth() + 1).padStart(2, '0')}-${String(bj.getUTCDate()).padStart(2, '0')} ${hhmm}`;
+}
+
+// ---------- 积分统计 ----------
+// 平台数字有 "8605.17" 和 9300 两种形态，统一裁到两位小数，去掉 "8600.00" 这种尾巴
+function fmtNum(v) {
+  const n = typeof v === 'number' ? v : parseFloat(v);
+  if (!Number.isFinite(n)) return '--';
+  return (Math.round(n * 100) / 100).toString();
+}
+function shortDate(d) {
+  const s = String(d || '');
+  return s.length >= 10 ? s.slice(5).replace('-', '/') : s;
+}
+
+// 7 天消耗迷你图：数量不变时只改高度，避免 3 秒轮询整块重建导致闪烁
+function renderSpark(trend) {
+  const el = $('pt-spark'), ax = $('pt-spark-axis'), sumEl = $('pt-trend-sum');
+  if (!el) return;
+  const list = Array.isArray(trend) ? trend : [];
+  if (!list.length) {
+    el.innerHTML = ''; if (ax) ax.innerHTML = '';
+    if (sumEl) sumEl.textContent = '--';
+    return;
+  }
+  if (el.children.length !== list.length) el.innerHTML = list.map(() => '<i></i>').join('');
+  // 周几刻度：最后一根标「今」，其余按 date 取周几；date 缺失时退回日号。
+  // 刻度随柱子一起，只在数量变化时重建（和柱子同一节奏，不会每 3 秒闪一次）。
+  if (ax) {
+    // 刻度只在「柱子数量」变化时重建时，跨过 0 点数组长度仍是 7，
+    // 就会保留昨天的星期标签，柱子和星期整整错开一天。
+    const axKey = list.map((t) => (t && t.date) || '').join('|');
+    if (ax.dataset.key !== axKey) ax.dataset.key = axKey;
+  }
+  if (ax && (ax.children.length !== list.length || ax.dataset.built !== (ax.dataset.key || ''))) {
+    ax.innerHTML = list.map((t, i) => {
+      const last = i === list.length - 1;
+      let label = '';
+      if (t && t.date) {
+        const d = new Date(String(t.date).slice(0, 10) + 'T00:00:00');
+        label = Number.isNaN(d.getTime()) ? String(t.date).slice(-2) : '日一二三四五六'[d.getDay()];
+      }
+      return `<span class="${last ? 'today' : ''}">${last ? '今' : label}</span>`;
+    }).join('');
+    ax.dataset.built = ax.dataset.key || '';
+  }
+  let max = 1, total = 0;
+  list.forEach((t) => { const v = Number(t.used) || 0; if (v > max) max = v; total += v; });
+  if (sumEl) sumEl.textContent = '合计 ' + fmtNum(total);
+  list.forEach((t, i) => {
+    const bar = el.children[i];
+    if (!bar) return;
+    const v = Number(t.used) || 0;
+    bar.style.height = (v > 0 ? Math.max(3, Math.round((v / max) * 24)) : 2) + 'px';
+    bar.className = (i === list.length - 1 ? 'today ' : '') + (v > 0 ? '' : 'zero');
+    bar.title = `${t.date || ''}　消耗 ${fmtNum(v)} 分`;
+  });
+}
+
+function renderPoints(pt) {
+  const st = pt && pt.stats;
+  const addEl = $('pt-add'), useEl = $('pt-use'), expEl = $('pt-exp'), perEl = $('pt-period'), box = $('pt-explist');
+  if (!st) {
+    [addEl, useEl, expEl, perEl].forEach((e) => { if (e) e.textContent = '--'; });
+    if (expEl) { expEl.style.color = ''; expEl.title = pt && pt.stats_error ? '统计获取失败：' + pt.stats_error : ''; }
+    if (box) { box.className = 'explist'; box.innerHTML = ''; box.dataset.key = ''; }
+    renderSpark(null);
+    return;
+  }
+  if (addEl) addEl.textContent = '+' + fmtNum(st.added_today);
+  if (useEl) {
+    useEl.textContent = '-' + fmtNum(st.used_today);
+    useEl.title = `本周期累计消耗 ${fmtNum(st.used_period)} 分`;
+  }
+  // 最近到期：永远报未来最早那批（用户要的就是「多少积分、几号过期」），
+  // 颜色只在落进预警窗口时才转橙/红，避免长期一片红麻木掉
+  const near = st.nearest || null;
+  const warn = st.warn_days || 0;
+  if (expEl) {
+    if (near) {
+      expEl.textContent = `${fmtNum(near.amount)} · ${shortDate(near.date)}`;
+      const urgent = warn > 0 && near.days <= warn;
+      expEl.style.color = urgent ? (near.days <= 3 ? 'var(--err)' : 'var(--warn)') : 'var(--sub)';
+      expEl.title = `${near.days} 天后到期（预警窗口 ${warn} 天）`;
+    } else {
+      expEl.textContent = '无';
+      expEl.style.color = 'var(--sub)';
+      expEl.title = '暂无到期额度';
+    }
+  }
+  if (perEl) {
+    const p = st.period || {};
+    perEl.textContent = (p.used != null && p.added != null)
+      ? `${fmtNum(p.used)} / ${fmtNum(p.added)}` : '--';
+    perEl.title = (p.percent != null) ? `本周期已用 ${p.percent}%` : '';
+  }
+  renderSpark(st.trend);
+  // 明细：列未来最近 3 批，落进预警窗口的那几行标红
+  const rows = (st.upcoming || []).slice(0, 3);
+  if (box) {
+    if (!rows.length) { box.className = 'explist'; box.innerHTML = ''; box.dataset.key = ''; }
+    else {
+      box.className = 'explist on';
+      // days 必须进 key：只按 日期+金额 缓存时，跨天后「5 天后到期」不会变，
+      // 走进预警窗口也不会标红（hot 只在重建时算）
+      // warn 也必须进 key：两个账号的到期日/金额/天数相同但预警窗口不同时，
+      // 缓存不重建会让明细行保留上一个账号的红色标记。
+      const key = `${warn}|` + rows.map((r) => `${r.date}:${r.amount}:${r.days}`).join('|');
+      if (box.dataset.key !== key) {
+        box.dataset.key = key;
+        box.innerHTML = rows.map((r) => {
+          const hot = warn > 0 && r.days <= warn;
+          return `<div class="ex${hot ? ' hot' : ''}">`
+            + `<span>${shortDate(r.date)} · ${r.days} 天后到期</span><b>${fmtNum(r.amount)}</b></div>`;
+        }).join('');
+      }
+    }
+  }
+}
+
+function todayCN() {
+  // 服务端 last_claim_date 按北京时间切日；浏览器本地时区非 UTC+8 时，
+  // 旧写法在北京 00:00~08:00 会把「今日已领」误显示成「待领取」。
+  const d = new Date(Date.now() + 8 * 3600000);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`;
+}
+function ago(iso) {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return Math.floor(s) + ' 秒前';
+  if (s < 3600) return Math.floor(s/60) + ' 分钟前';
+  return Math.floor(s/3600) + ' 小时前';
+}
+
+// 日志列表：首屏/切账号整屏渲染，之后按 since 游标增量追加。
+// 旧实现每 5 秒把 200 条重绘一遍 —— 手机上既费流量，用户翻历史日志时
+// 滚动位置还会被弹回，看着像「日志自己在跳」。
+function logCursor(l) { return `${l.timestamp}|${l.id}`; }
+function logKey(l) { return `${l.timestamp}|${l.id}|${l.source}|${l.message}`; }
+function logLine(l) {
+  // level 做白名单，其他字段也过 esc()：当前后端这些字段虽是硬编码，
+  // 但日志是持久化内容，不能假设未来的写入方都可信。
+  const lv = ['info','warn','warning','error','debug'].includes(l.level) ? l.level : 'info';
+  // 账号改名后条目仍属于同一 id：优先用写入时的显示名，旧条目退回 account 字段
+  const who = l.account_name || l.account;
+  return `<div class="logline ${lv}"><span class="t">${esc(l.timestamp)}</span> <span class="s">[${esc(l.source)}]</span>${who ? ` <span class="s">「${esc(who)}」</span>` : ''} <span class="m">${esc(l.message)}</span></div>`;
+}
+function rememberLog(l) {
+  const k = logKey(l);
+  if (LOG_KEY_SET.has(k)) return false;
+  LOG_KEY_SET.add(k);
+  LOG_KEYS.push(k);
+  if (LOG_KEYS.length > 800) {
+    const old = LOG_KEYS.shift();
+    LOG_KEY_SET.delete(old);
+  }
+  return true;
+}
+function resetLogs() {
+  LOG_LAST = '';
+  LOG_KEYS = [];
+  LOG_KEY_SET.clear();
+}
+async function loadLogs() {
+  const acct = ACCT;
+  try {
+    const q = LOG_LAST ? `?since=${encodeURIComponent(LOG_LAST)}` : '';
+    const r = await fetch(withAcct('/api/logs' + q));
+    const ls = await r.json();
+    if (acct !== ACCT) return; // 期间切了账号，丢弃这一发的响应
+    const box = $('logs');
+    if (!LOG_LAST) {
+      resetLogs();
+      box.innerHTML = ls.map((l) => { rememberLog(l); return logLine(l); }).join('')
+        || '<div class="logline">暂无日志</div>';
+      if (ls.length) LOG_LAST = logCursor(ls[0]);
+      return;
+    }
+    const fresh = ls.filter((l) => rememberLog(l));
+    if (!fresh.length) return;
+    LOG_LAST = logCursor(ls[0]);
+    // 服务端返回的是倒序（最新在前）；插入时反过来，保证顶部始终是最新一条
+    // 真正的滚动容器是 #logs 自己（max-height + overflow:auto），不是 window。
+    // 原实现把增量补偿打到 window：手机上每 5 秒整页自己往下滑一段，
+    // 而日志区里正在看的那几行照样跳。
+    const atTop = box.scrollTop <= 2;
+    const prevTop = box.scrollTop;
+    const prevH = box.scrollHeight;
+    if (box.querySelector('.logline:only-child') && box.textContent.trim() === '暂无日志') box.innerHTML = '';
+    box.insertAdjacentHTML('afterbegin', fresh.slice().reverse().map(logLine).join(''));
+    // 顶部插入会把下方内容整体推下去，补回滚动量，翻历史时不会「跳」
+    const delta = box.scrollHeight - prevH;
+    if (delta > 0 && !atTop) box.scrollTop = prevTop + delta;
+  } catch {}
+}
+// textContent→innerHTML 只转 < > &，不转引号；账号名含引号时会从
+// aria-label="..." / title="..." 里逃出事件处理器。属性上下文必须连引号一起转义。
+function esc(s){const d=document.createElement('div');d.textContent=s==null?'':String(s);
+  return d.innerHTML.replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
+
+function toast(msg, ok=true) {
+  const t = $('toast');
+  t.textContent = msg;
+  // 读屏软件要能听到操作结果；错误用 alert 优先级更高
+  t.setAttribute('role', ok ? 'status' : 'alert');
+  t.style.display = 'block';
+  t.style.borderLeftColor = ok ? 'var(--ok)' : 'var(--err)';
+  // 错误要多留一会儿：常常还得回头改表单，2.6 秒不够看完
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => t.style.display = 'none', ok ? 2600 : 4200);
+}
+// 半开连接（服务端卡死/中间设备静默丢包）会让 fetch 永远不 resolve，
+// 按钮的 finally 也就永远不执行 → 一直灰着。统一 15 秒超时。
+function timeoutSignal(ms) {
+  try { return AbortSignal.timeout(ms); } catch { return undefined; }
+}
+async function post(url, body) {
+  const opt = { method: 'POST', signal: timeoutSignal(15000) };
+  if (body) { opt.headers = { 'content-type': 'application/json' }; opt.body = JSON.stringify(body); }
+  try {
+    const r = await fetch(withAcct(url), opt);
+    // 会话过期时写操作原先只提示「操作失败」，要等下一次轮询才跳登录
+    if (r.status === 401) { location.href = '/login'; return { ok: false, error: '登录已过期' }; }
+    const j = await r.json().catch(() => ({}));
+    // 账号已被删（localStorage 里还留着旧 id）：立即纠正，避免下一次操作落到别的账号
+    if (j && j.stale_account) {
+      ACCT = '';
+      try { localStorage.removeItem('ta-acct'); } catch (e) {}
+      // 与 setAcct('') 同样的复位，但不在这里触发 poll：post 可能被轮询内部调用，
+      // 就地再发一轮请求会叠成递归。
+      if (typeof resetLogs === 'function') resetLogs();
+      const lb = $('logs'); if (lb) lb.innerHTML = '';
+      if (typeof ptRefreshReset === 'function') ptRefreshReset();
+      RENDER_ACCT = null;
+    }
+    return j;
+  } catch (e) {
+    // 断网 / 服务端重启时 fetch 直接 reject。统一转成失败响应，
+    // 否则各调用方既没有 toast 也不知道按钮要不要恢复。
+    return { ok: false, error: '网络异常：' + ((e && e.message) || '连接失败') };
+  }
+}
+
+$('ka-toggle').onclick = async () => {
+  const r = await post('/api/keepalive/toggle');
+  // 没有登录凭据时后端会拒绝启用（旧实现只改开关，界面显示「已启用」实际没跑）
+  toast(r.ok ? '保活已切换：' + (r.enabled ? '已启用' : '已暂停') : (r.error || '切换失败'), !!r.ok);
+  poll();
+};
+$('ka-reconnect').onclick = async () => {
+  const r = await post('/api/keepalive/reconnect');
+  toast(r.ok ? '保活轮已触发' : (r.error || '触发失败'), !!r.ok);
+  poll();
+};
+$('ka-open').onclick = () => withBusy($('ka-open'), async () => {
+  toast('正在生成云电脑入口…');
+  // 必须在用户点击的同步阶段先开窗口：await 之后再 window.open 会被
+  // iOS Safari / 弹窗拦截器吃掉（旧实现还照样提示「已打开」）
+  let win = null;
+  try { win = window.open('', '_blank'); } catch (e) {}
+  const r = await post('/api/desktop/open');
+  if (r.ok && r.url) {
+    if (win && !win.closed) { try { win.location.replace(r.url); } catch (e) {} }
+    else window.open(r.url, '_blank', 'noopener,noreferrer');
+    toast('✅ 已打开云电脑网页端');
+  } else {
+    if (win && !win.closed) { try { win.close(); } catch (e) {} }
+    toast('打开失败：' + (r.error || '未知') + (win ? '' : '（浏览器拦截了新窗口，请允许弹窗）'), false);
+  }
+});
+// 「刷新状态」：服务端强制拉一遍余额 + 统计，返回后立刻铺到页面上（不等 3 秒轮询），
+// 免得用户点了按钮看不出变化，怀疑按钮没生效。
+// 服务端对同一账号有 60 秒记账（成功才记），客户端做同样的冷却：
+// 否则连点/双击会发一串注定被 429 的请求，按钮却看不出为什么没反应。
+function ptRefreshPaint() {
+  const btn = $('pt-refresh');
+  if (!btn) return;
+  const left = Math.ceil((ptRefreshUntil - Date.now()) / 1000);
+  if (left > 0) { btn.disabled = true; btn.textContent = `刷新状态（${left}s）`; return; }
+  btn.disabled = false; btn.textContent = '刷新状态';
+  if (ptRefreshTimer) { clearInterval(ptRefreshTimer); ptRefreshTimer = null; }
+}
+function ptRefreshArm(ms) {
+  ptRefreshUntil = Date.now() + ms;
+  if (ptRefreshTimer) clearInterval(ptRefreshTimer);
+  ptRefreshPaint();
+  ptRefreshTimer = setInterval(ptRefreshPaint, 500);
+}
+// 切账号：服务端冷却按账号独立，客户端倒计时也要归零
+function ptRefreshReset() {
+  if (ptRefreshTimer) { clearInterval(ptRefreshTimer); ptRefreshTimer = null; }
+  ptRefreshUntil = 0;
+  ptRefreshPaint();
+}
+$('pt-refresh').onclick = async () => {
+  if (Date.now() < ptRefreshUntil) return;
+  ptRefreshArm(PT_REFRESH_MS);
+  toast('刷新中…');
+  const r = await post('/api/points/refresh');
+  await poll();
+  toast(r && r.ok ? `已刷新：${r.balance != null ? r.balance + ' 积分' : '完成'}` : '刷新失败：' + ((r && r.error) || '未知'), !!(r && r.ok));
+  // 失败（未登录 / 断网 / 服务端繁忙）不该让用户干等 60 秒
+  if (!(r && r.ok)) { ptRefreshUntil = 0; ptRefreshPaint(); }
+};
+
+$('lg-login').onclick = async () => {
+  const account = $('lg-user').value.trim();
+  const password = $('lg-pass').value;
+  if (!account || !password) return toast('先填账号和密码', false);
+  const btn = $('lg-login');
+  btn.disabled = true; btn.textContent = '登录中（含滑块校验）…';
+  try {
+    const r = await fetch(withAcct('/api/auth/login'), { method: 'POST', signal: timeoutSignal(15000), headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ account, password, remember: $('lg-remember').checked }) });
+    const j = await r.json().catch(() => ({}));
+    toast(j.ok ? `✅ 登录成功，凭据有效期至 ${j.expires_text}（剩 ${j.days_left} 天）` : '登录失败：' + (j.error || '未知'), !!j.ok);
+    if (j.ok) { $('lg-pass').value = ''; poll(); }
+  } catch (e) { toast('登录失败：' + e.message, false); }
+  btn.disabled = false; btn.textContent = '登录获取凭据';
+};
+$('lg-relogin').onclick = async () => {
+  const r = await post('/api/auth/relogin');
+  toast(r.ok ? `✅ 已续期，有效期至 ${r.expires_text || ''}` : '续期失败：' + (r.error || '未知'), !!r.ok);
+  poll();
+};
+$('lg-logout').onclick = () => confirmBox('清除登录凭据', '将删除已保存的账号密码与 data/jwt.txt，清除后保活中断，需重新登录恢复。确定继续？', async () => {
+  const r = await post('/api/auth/logout');
+  toast(r.ok ? '已清除登录凭据' : '操作失败', !!r.ok);
+  poll();
+});
+$('pt-claim').onclick = async () => {
+  const btn = $('pt-claim');
+  btn.disabled = true;
+  try {
+    toast('正在领取（API）…');
+    const r = await post('/api/points/claim');
+    const okMsg = r.status === 'claimed'
+      ? (r.balance != null && r.balance !== '' ? `领取成功，当前余额 ${r.balance} 积分` : '领取成功')
+      : r.status === 'already_claimed' ? '今日已领取过'
+        : r.ok ? '结果：' + (r.status || '完成') : '领取失败：' + (r.error || '未知');
+    toast(okMsg, r.ok);
+  } catch (e) {
+    // 网络失败时旧实现直接抛出，finally 不执行 → 按钮永久禁用
+    toast('领取失败：' + ((e && e.message) || '网络异常'), false);
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+let cfAction = null;
+let modalReturnFocus = null;
+function openModal(el) {
+  modalReturnFocus = document.activeElement;
+  el.classList.add('on');
+  // 锁住背景滚动：遮罩本身不可滚，滚轮/触摸会链式传给 body，手机上背景跟着动
+  document.body.classList.add('modal-open');
+  const first = el.querySelector('button:not([disabled])');
+  if (first && first.focus) first.focus();
+}
+function shutModal(el) {
+  el.classList.remove('on');
+  if (!$('confirm').classList.contains('on') && !$('acct-modal').classList.contains('on')) {
+    document.body.classList.remove('modal-open');
+  }
+  if (modalReturnFocus && modalReturnFocus.focus) modalReturnFocus.focus();
+  modalReturnFocus = null;
+}
+function confirmBox(title, text, action) {
+  $('cf-title').textContent = title;
+  $('cf-text').textContent = text;
+  openModal($('confirm'));
+  cfAction = action;
+}
+$('cf-no').onclick = () => { shutModal($('confirm')); cfAction = null; };
+// 弹窗统一支持 Esc 与点遮罩关闭：确认框在上层，先关它再关账号管理
+function closeModals() {
+  if ($('confirm').classList.contains('on')) {
+    shutModal($('confirm')); cfAction = null; return true;
+  }
+  if ($('acct-modal').classList.contains('on')) {
+    shutModal($('acct-modal')); return true;
+  }
+  return false;
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { closeModals(); return; }
+  if (e.key !== 'Tab') return;
+  // Tab 焦点圈在弹窗内，避免键盘用户 Tab 到被遮罩的页面上
+  const open = ['confirm', 'acct-modal'].map((id) => $(id)).find((el) => el && el.classList.contains('on'));
+  if (!open) return;
+  const items = Array.from(open.querySelectorAll('button:not([disabled]), [tabindex="0"], input:not([disabled])'));
+  if (!items.length) return;
+  const first = items[0], last = items[items.length - 1];
+  // 焦点跑到弹窗外面（点了标题/说明文字）时，下一次 Tab 会跑到遮罩后面
+  if (!open.contains(document.activeElement)) { e.preventDefault(); first.focus(); return; }
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
+['confirm', 'acct-modal'].forEach((id) => {
+  $(id).addEventListener('click', (e) => {
+    if (e.target === $(id)) closeModals();
+  });
+});
+$('cf-yes').onclick = async () => {
+  const action = cfAction;
+  shutModal($('confirm')); // 与 Esc / 点遮罩走同一条路径，焦点才能还给触发按钮
+  cfAction = null;
+  if (action) await action();
+};
+$('pw-restart').onclick = () => {
+  confirmBox('重启云电脑', '将与官方「设置 > 恢复与重置 > 重启云电脑」同一动作：不重装、数据不受影响，服务随系统自动启动，预计约 1 分钟。进行中的任务会中断。', async () => {
+    toast('正在下发重启…');
+    const r = await post('/api/power/platform-restart');
+    toast(r.ok ? '🔄 重启已下发，约 1 分钟后恢复' : '重启失败：' + (r.error || '未知'), !!r.ok);
+    poll();
+  });
+};
+$('pw-rebuild').onclick = () => {
+  confirmBox('确认重置云电脑服务？',
+    '将重新安装云电脑服务并恢复运行环境（约 2 分钟）：历史任务、工作空间及个人设置会保留；但系统盘内安装的软件与数据将被清除，进行中的任务会中断。此操作不可中途取消。输入 RESET 之外不会执行。',
+    async () => {
+      const word = prompt('确认重置请输入 RESET（其他内容取消）：');
+      if (word !== 'RESET') return toast('已取消（未输入 RESET）', false);
+      toast('正在下发重置…');
+      const r = await post('/api/power/platform-rebuild?confirm=RESET');
+      toast(r.ok ? '⚠️ 重置已下发（instance/rebuild），约 2 分钟完成' : '重置失败：' + (r.error || '未知'), !!r.ok);
+      poll();
+    });
+};
+$('pw-queue-cancel').onclick = () => confirmBox('取消排队', '云电脑当前在排队中，取消后可稍后重新拉起。确定取消？', async () => {
+  const r = await post('/api/power/platform-cancel');
+  toast(r.ok ? '已取消排队' : '取消失败：' + (r.error || '未知'), !!r.ok);
+  poll();
+});
+$('pw-plan-mode').onchange = () => { $('pw-plan-day').style.display = $('pw-plan-mode').value === 'weekly' ? '' : 'none'; };
+$('pw-plan-save').onclick = () => withBusy($('pw-plan-save'), async () => {
+  const body = { power: { restart_plan: {
+    enabled: $('pw-plan-on').checked,
+    mode: $('pw-plan-mode').value,
+    weekday: parseInt($('pw-plan-day').value, 10) || 0,
+    time: $('pw-plan-time').value || '04:30',
+  } } };
+  const j = await post('/api/config', body);
+  toast(j.ok ? ($('pw-plan-on').checked ? `✅ 计划已保存：${$('pw-plan-mode').value === 'weekly' ? '每周' + ['日','一','二','三','四','五','六'][parseInt($('pw-plan-day').value,10)] : '每日'} ${$('pw-plan-time').value || '04:30'}` : '已停用定时重启') : '保存失败：' + (j.error || '未知'), !!j.ok);
+  poll();
+});
+$('ka-refresh-save').onclick = () => withBusy($('ka-refresh-save'), async () => {
+  const min = parseInt($('cfg-refresh').value || '30', 10);
+  if (!min || min < 1) return toast('保活间隔不能小于 1 分钟', false);
+  if (min > 60) return toast('保活间隔不能超过 60 分钟', false);
+  const refresh = min * 60; // 后端仍以秒为单位（60~3600）
+  const j = await post('/api/config', { keepalive: { refreshSec: refresh } });
+  toast(j.ok ? `✅ 保活间隔已保存：${min} 分钟` : '保存失败：' + (j.error || ''), !!j.ok);
+  poll();
+});
+$('pt-time-save').onclick = () => withBusy($('pt-time-save'), async () => {
+  const t = $('cfg-time').value;
+  // 与后端 normalizeTime 保持一致；"99:99" 后端会回落 08:05，不能提示用户按错误时间等待
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t || '')) return toast('先选一个有效的领取时间（00:00~23:59）', false);
+  const raw = $('cfg-rand').value.trim();
+  const rand = raw === '' ? 0 : parseInt(raw, 10);
+  if (!Number.isFinite(rand) || rand < 0 || rand > 180) return toast('随机范围请填 0~180 分钟', false);
+  const j = await post('/api/config', { points: { claim_time: t, claim_random_min: rand } });
+  toast(j.ok
+    ? (rand ? `✅ 已保存：每天 ${t} 起随机 ${rand} 分钟内领取` : `✅ 已保存：每天固定 ${t} 领取`)
+    : '保存失败：' + (j.error || ''), !!j.ok);
+  poll();
+});
+$('pt-stats-save').onclick = () => withBusy($('pt-stats-save'), async () => {
+  const mins = parseInt($('cfg-stats').value, 10);
+  const warn = parseInt($('cfg-expwarn').value === '' ? '7' : $('cfg-expwarn').value, 10);
+  if (!Number.isFinite(mins) || mins < 1 || mins > 120) return toast('统计间隔请填 1~120 分钟', false);
+  if (!Number.isFinite(warn) || warn < 0 || warn > 90) return toast('到期预警请填 0~90 天（0 = 关闭）', false);
+  const j = await post('/api/config', { points: { stats_minutes: mins, expire_warn_days: warn } });
+  toast(j.ok ? `✅ 已保存：每 ${mins} 分钟刷新统计，${warn ? warn + ' 天内到期预警' : '已关闭到期预警'}` : '保存失败：' + (j.error || ''), !!j.ok);
+  poll();
+});
+$('pn-save').onclick = () => withBusy($('pn-save'), async () => {
+  const cur = $('pn-cur').value;
+  const user = $('pn-user').value.trim();
+  const pass = $('pn-pass').value;
+  const pass2 = $('pn-pass2').value;
+  if (!user) return toast('用户名不能为空', false);
+  if (pass.length < 8) return toast('新密码至少 8 位', false);
+  if (pass !== pass2) return toast('两次输入的新密码不一致', false);
+  const j = await post('/api/panel/credentials', { current: cur, user, password: pass });
+  if (!j.ok) return toast('保存失败：' + (j.error || '未知'), false);
+  $('pn-cur').value = ''; $('pn-pass').value = ''; $('pn-pass2').value = '';
+  toast(`✅ 已更新为 ${j.user}，本设备会话已续期，其他设备需重新登录`, true);
+  poll();
+});
+async function saveNotify() {
+  const mode = $('nt-mode').value;
+  const p = {
+    mode,
+    enabled: $('nt-enabled').checked,
+    // 冷却下限（分钟）：事件自身要求更长时以后者为准，见 lib/notify.js
+    cooldownMin: Math.min(1440, Math.max(1, parseInt($('nt-cd').value, 10) || 30)),
+    // 三项积分事件各自独立开关；总开关关闭时这里仍照常保存，重新启用后无需再勾一遍
+    events: {
+      expire: $('nt-ev-expire').checked,
+      claim: $('nt-ev-claim').checked,
+      claimFail: $('nt-ev-fail').checked,
+    },
+  };
+  if (mode === 'app') {
+    p.corpId = $('nt-corp').value.trim();
+    const ag = $('nt-agent').value.trim();
+    p.agentId = ag ? Number(ag) : 0;
+    p.toUser = $('nt-to').value.trim() || '@all';
+    // 输入框不回显 Secret：留空表示「沿用已保存的值」，只有真的输入了新值才提交
+    const sec = $('nt-secret').value.trim();
+    if (sec) p.corpSecret = sec;
+  } else {
+    const hook = $('nt-webhook').value.trim();
+    if (hook) p.wecomWebhook = hook;
+  }
+  const r = await post('/api/notify', p);
+  if (!r.ok) return toast(r.error || '保存失败', false);
+  fillNotify(r.notify);
+  // 关着通知时发测试没意义（后端会直接跳过），别弹一条让人误以为配置错了的失败提示
+  if (!p.enabled) return toast('已保存（通知当前关闭）', true);
+  const t = await post('/api/notify/test');
+  if (t.ok) toast('✅ 已保存并推送测试消息' + (t.warning ? '（' + t.warning + '）' : ''), true);
+  else toast('已保存，但测试推送失败：' + (t.error || ''), false);
+}
+// 双击保存会写两次配置并推两条测试消息；统一用忙碌标记防重
+function withBusy(btn, fn) {
+  if (!btn || btn.dataset.busy === '1') return;
+  btn.dataset.busy = '1';
+  btn.disabled = true;
+  Promise.resolve().then(fn)
+    .catch((e) => toast('操作失败：' + ((e && e.message) || '网络异常'), false))
+    .finally(() => { btn.dataset.busy = ''; btn.disabled = false; });
+}
+$('nt-save').onclick = () => withBusy($('nt-save'), saveNotify);
+$('nt-test').onclick = () => withBusy($('nt-test'), async () => {
+  const t = await post('/api/notify/test');
+  toast(t.ok ? '✅ 已发送测试消息' + (t.warning ? '（' + t.warning + '）' : '') : '发送失败：' + (t.error || '未配置'), !!t.ok);
+});
+$('nt-mode').onchange = ntMode;
+
+function ntMode() {
+  const app = $('nt-mode').value === 'app';
+  $('nt-app').style.display = app ? '' : 'none';
+  $('nt-hook').style.display = app ? 'none' : '';
+}
+// 用服务端返回的状态回填；Secret / webhook 只显示「是否已保存」，绝不下发明文
+function fillNotify(n) {
+  if (!n) return;
+  NT = n;
+  $('nt-mode').value = n.mode;
+  $('nt-corp').value = n.corpId || '';
+  $('nt-agent').value = n.agentId || '';
+  $('nt-to').value = n.toUser || '@all';
+  $('nt-secret').value = '';
+  $('nt-secret').placeholder = n.has_secret ? '已保存，留空=不修改' : '应用 Secret';
+  $('nt-webhook').value = '';
+  $('nt-webhook').placeholder = n.has_webhook
+    ? '已保存，留空=不修改'
+    : 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…';
+  $('nt-enabled').checked = !!n.enabled;
+  $('nt-cd').value = n.cooldownMin || 30;
+  // 老配置没有 events 节 ⇒ 三项都按开启回填，与后端归一化口径一致
+  const ev = n.events || {};
+  $('nt-ev-expire').checked = ev.expire !== false;
+  $('nt-ev-claim').checked = ev.claim !== false;
+  $('nt-ev-fail').checked = ev.claimFail !== false;
+  ntMode();
+  const ready = n.mode === 'app' ? !!(n.corpId && n.agentId && n.has_secret) : !!n.has_webhook;
+  const pill = $('nt-pill');
+  if (!ready) { pill.className = 'pill p-off'; pill.textContent = '未配置'; }
+  else if (n.enabled) { pill.className = 'pill p-ok'; pill.textContent = n.mode === 'app' ? '应用推送' : '群机器人'; }
+  else { pill.className = 'pill p-warn'; pill.textContent = '已关闭'; }
+  setNeedDot();
+}
+async function loadNotify() {
+  try {
+    const r = await fetch('/api/notify');
+    if (r.status === 401) { location.href = '/login'; return; }
+    const j = await r.json().catch(() => ({}));
+    if (j.ok) fillNotify(j.notify);
+  } catch (e) { console.error('[notify]', e); }
+}
+loadNotify();
+</script>
+</body>
+</html>

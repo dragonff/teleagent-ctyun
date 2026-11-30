@@ -1,0 +1,154 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+    # 发版 tag 必须同样跑测试：Docker workflow 以 CI 成功为发布门禁，
+    # 若 tag 不触发 CI，门禁会一直等不到结论。
+    tags: ['v*']
+  pull_request:
+
+# 测试 job 只读代码即可；不继承仓库可能配置成读写的默认 token 权限
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        # Node 20 已于 2026-04 结束维护；22 是当前 LTS，24 覆盖新版本
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - name: 校验 tag 与 package.json 版本一致
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag="${GITHUB_REF#refs/tags/v}"
+          ver="$(node -p "require('./package.json').version")"
+          if [ "$tag" != "$ver" ]; then
+            echo "❌ tag v$tag 与 package.json 版本 $ver 不一致"
+            exit 1
+          fi
+          echo "✅ tag v$tag 与版本一致"
+      - run: npm test
+      - name: 首次初始化流程冒烟（无密码启动 → /setup 设密码 → 门禁生效）
+        run: |
+          set -e
+          rm -rf /tmp/ci-data
+          # 完全不设任何面板账号密码，模拟 docker compose 直接 up 的情形
+          TA_HOST=0.0.0.0 TA_DATA_DIR=/tmp/ci-data PORT=8599 node server.js > /tmp/ci.log 2>&1 &
+          pid=$!
+          trap 'kill $pid 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            curl -s -o /dev/null http://127.0.0.1:8599/setup && break
+            sleep 0.5
+          done
+
+          fail() { echo "❌ $1"; echo "--- 服务日志 ---"; tail -20 /tmp/ci.log; exit 1; }
+          code_of() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+
+          [ "$(code_of -H 'Accept: text/html' http://127.0.0.1:8599/)" = "302" ] || fail "未初始化时首页应 302 到 /setup"
+          loc=$(curl -s -o /dev/null -w '%{redirect_url}' -H 'Accept: text/html' http://127.0.0.1:8599/)
+          case "$loc" in */setup) ;; *) fail "首页跳转目标应为 /setup，实际 $loc" ;; esac
+          [ "$(code_of http://127.0.0.1:8599/api/status)" = "401" ] || fail "未初始化时 API 应 401"
+          [ "$(code_of http://127.0.0.1:8599/api/desktop/open -X POST)" = "401" ] || fail "未初始化时 /api/desktop/open 必须拦住"
+          curl -s http://127.0.0.1:8599/setup | grep -q '初始化面板' || fail "/setup 页面未正常返回"
+          echo "✅ 未初始化状态：除 /setup 外全部拦住"
+
+          # 反代/隧道后面 socket 地址恒为 127.0.0.1，「内网来源」检查形同虚设：
+          # 只要带转发头又没设 TA_SETUP_TOKEN，初始化必须直接 403（否则公网可抢先设管理员）
+          [ "$(code_of -X POST -H 'content-type: application/json' -H 'X-Forwarded-For: 203.0.113.9' -d '{"user":"attacker","password":"Attacker-pass-1"}' http://127.0.0.1:8599/api/panel/setup)" = "403" ] || fail "经反代且无 SETUP_TOKEN 的初始化必须 403"
+          curl -s -H 'X-Forwarded-For: 203.0.113.9' http://127.0.0.1:8599/api/panel/setup | grep -q '"proxyBlocked":true' || fail "应报告 proxyBlocked"
+          echo "✅ 反代来源初始化被拒"
+
+          # 弱密码 / 非法输入必须被拒
+          [ "$(code_of -X POST -H 'content-type: application/json' -d '{"user":"admin","password":"123"}' http://127.0.0.1:8599/api/panel/setup)" = "400" ] || fail "短密码应被拒 400"
+          [ "$(code_of -X POST -H 'content-type: application/json' -d '{"user":"admin","password":"CHANGE-ME-strong-password"}' http://127.0.0.1:8599/api/panel/setup)" = "400" ] || fail "模板密码应被拒 400"
+          echo "✅ 初始化参数校验正常"
+
+          # 正常初始化 → 直接拿会话
+          [ "$(code_of -c /tmp/ci-ck -X POST -H 'content-type: application/json' -d '{"user":"ci-admin","password":"Ci-pass-2026"}' http://127.0.0.1:8599/api/panel/setup)" = "200" ] || fail "初始化应成功 200"
+          [ "$(code_of -b /tmp/ci-ck http://127.0.0.1:8599/api/status)" = "200" ] || fail "初始化后应直接进入面板（会话已签发）"
+          [ "$(code_of http://127.0.0.1:8599/setup)" = "302" ] || fail "初始化后 /setup 应永久关闭（302 回首页）"
+          [ "$(code_of -X POST -H 'content-type: application/json' -d '{"user":"x","password":"Whatever-2026"}' http://127.0.0.1:8599/api/panel/setup)" = "409" ] || fail "重复初始化应 409"
+          echo "✅ 初始化成功后入口关闭"
+
+          # 多账号：账号级接口都要有对象。先建两个，验证清单与隔离
+          a_json=$(curl -s -b /tmp/ci-ck -X POST -H 'content-type: application/json' -d '{"name":"CI 账号 A"}' http://127.0.0.1:8599/api/accounts)
+          acc=$(echo "$a_json" | sed -n 's/.*"account":{"id":"\([a-z0-9]*\)".*/\1/p')
+          [ -n "$acc" ] || fail "创建账号 A 失败: $a_json"
+          b_json=$(curl -s -b /tmp/ci-ck -X POST -H 'content-type: application/json' -d '{"name":"CI 账号 B"}' http://127.0.0.1:8599/api/accounts)
+          accb=$(echo "$b_json" | sed -n 's/.*"account":{"id":"\([a-z0-9]*\)".*/\1/p')
+          [ -n "$accb" ] || fail "创建账号 B 失败: $b_json"
+          [ "$acc" != "$accb" ] || fail "两个账号的 id 不能相同"
+          cnt=$(curl -s -b /tmp/ci-ck http://127.0.0.1:8599/api/accounts | grep -o '"id"' | wc -l | tr -d ' ')
+          [ "$cnt" = "2" ] || fail "账号清单应有 2 条，实际 $cnt"
+          echo "✅ 多账号：已创建 $acc / $accb"
+
+          # 非法配置分两类（按账号维度）：
+          #   数值越界/非法 → 归一化夹回区间（refreshSec:"abc" 会让保活循环 sleep(NaN) ≈ 每秒一次）
+          #   时间格式非法   → 直接 400，不再静默回落默认值（否则界面显示「已保存」却按 08:05 执行）
+          [ "$(code_of -b /tmp/ci-ck -X POST -H 'content-type: application/json' -d '{"keepalive":{"refreshSec":"abc"}}' "http://127.0.0.1:8599/api/config?acct=$acc")" = "200" ] || fail "数值配置应归一化后 200"
+          st=$(curl -s -b /tmp/ci-ck "http://127.0.0.1:8599/api/status?acct=$acc")
+          case "$st" in *'"refresh_sec":1800'*) ;; *) fail "refreshSec 应回落到 1800" ;; esac
+          [ "$(code_of -b /tmp/ci-ck -X POST -H 'content-type: application/json' -d '{"points":{"claim_time":"99:99"}}' "http://127.0.0.1:8599/api/config?acct=$acc")" = "400" ] || fail "非法领取时间应 400"
+          [ "$(code_of -b /tmp/ci-ck -X POST -H 'content-type: application/json' -d '{"power":{"restart_plan":{"time":"25:70"}}}' "http://127.0.0.1:8599/api/config?acct=$acc")" = "400" ] || fail "非法重启计划时间应 400"
+          st=$(curl -s -b /tmp/ci-ck "http://127.0.0.1:8599/api/status?acct=$acc")
+          case "$st" in *'"claim_time":"08:05"'*) ;; *) fail "被拒的提交不应改动已有 claim_time" ;; esac
+          echo "✅ 非法配置：数值归一化、时间拒收"
+
+          # 账号隔离：改 B 的领取时间，A 不能跟着变
+          curl -s -b /tmp/ci-ck -X POST -H 'content-type: application/json' -d '{"points":{"claim_time":"09:30"}}' "http://127.0.0.1:8599/api/config?acct=$accb" > /dev/null
+          st_b=$(curl -s -b /tmp/ci-ck "http://127.0.0.1:8599/api/status?acct=$acc")
+          case "$st_b" in *'"claim_time":"09:30"'*) fail "账号 A 被 B 的配置污染" ;; esac
+          st_b2=$(curl -s -b /tmp/ci-ck "http://127.0.0.1:8599/api/status?acct=$accb")
+          case "$st_b2" in *'"claim_time":"09:30"'*) ;; *) fail "账号 B 的配置未生效" ;; esac
+          echo "✅ 账号配置互相隔离"
+
+          # 重启（不带任何 env 密码）后凭据仍有效，说明落在 config.json
+          kill $pid 2>/dev/null || true
+          # 固定 sleep 1 秒偶发端口未释放，新进程 EADDRINUSE 后所有断言级联失败
+          for i in $(seq 1 40); do
+            if curl -s -o /dev/null --max-time 0.5 http://127.0.0.1:8599/login; then sleep 0.25; else break; fi
+          done
+          TA_HOST=0.0.0.0 TA_DATA_DIR=/tmp/ci-data PORT=8599 node server.js >> /tmp/ci.log 2>&1 &
+          pid=$!
+          for i in $(seq 1 30); do
+            curl -s -o /dev/null http://127.0.0.1:8599/login && break
+            sleep 0.5
+          done
+          [ "$(code_of -c /tmp/ci-ck2 -X POST -H 'content-type: application/json' -d '{"user":"ci-admin","password":"Ci-pass-2026"}' http://127.0.0.1:8599/api/panel/login)" = "200" ] || fail "重启后初始化时设的密码应可登录"
+          [ "$(code_of -X POST -H 'content-type: application/json' -d '{"user":"admin","password":"Ci-pass-2026"}' http://127.0.0.1:8599/api/panel/login)" = "401" ] || fail "用户名不对应 401"
+          cnt2=$(curl -s -b /tmp/ci-ck2 http://127.0.0.1:8599/api/accounts | grep -o '"id"' | wc -l | tr -d ' ')
+          [ "$cnt2" = "2" ] || fail "重启后账号清单应仍为 2 条，实际 $cnt2"
+          echo "✅ 初始化结果与账号清单持久化并跨重启生效"
+
+          # 退出登录：凭据清空、保活与轮询必须一起停（旧实现只删文件，循环还拿着旧 JWT 继续换票）
+          [ "$(code_of -c /tmp/ci-ck3 -X POST -H 'content-type: application/json' -d '{"user":"ci-admin","password":"Ci-pass-2026"}' http://127.0.0.1:8599/api/panel/login)" = "200" ] || fail "退出前登录应成功"
+          [ "$(code_of -b /tmp/ci-ck3 -X POST "http://127.0.0.1:8599/api/auth/logout?acct=$acc")" = "200" ] || fail "退出登录应 200"
+          st2=$(curl -s -b /tmp/ci-ck3 "http://127.0.0.1:8599/api/status?acct=$acc")
+          case "$st2" in *'"auth":{"ok":false'*) ;; *) fail "退出后 auth.ok 应为 false" ;; esac
+          # 业务日志落在 data/logs/*.jsonl（不是 stdout），别去 grep 重定向文件
+          grep -q '保活已停止' /tmp/ci-data/logs/dashboard-*.jsonl || fail "退出后应记录「保活已停止」"
+          echo "✅ 退出登录同时停掉保活/轮询"
+
+          # 删除必须二次确认，且目录要一起清掉
+          [ "$(code_of -b /tmp/ci-ck3 -X POST -H 'content-type: application/json' -d '{}' "http://127.0.0.1:8599/api/accounts/$acc/delete")" = "400" ] || fail "删除未确认应 400"
+          [ "$(code_of -b /tmp/ci-ck3 -X POST -H 'content-type: application/json' -d '{"confirm":"DELETE"}' "http://127.0.0.1:8599/api/accounts/$acc/delete")" = "200" ] || fail "确认删除应 200"
+          [ ! -d "/tmp/ci-data/accounts/$acc" ] || fail "删除后账号目录应被清除"
+          echo "✅ 删除需确认且清理目录"
+
+          # HEAD 走 GET 路由（旧实现只匹配 GET，curl -I / 健康探针会拿到 404 误判服务挂了）
+          [ "$(code_of -I -b /tmp/ci-ck3 http://127.0.0.1:8599/)" = "200" ] || fail "HEAD / 应 200 而不是 404"
+          [ "$(code_of -I -b /tmp/ci-ck3 http://127.0.0.1:8599/api/status)" = "200" ] || fail "HEAD /api/status 应 200"
+          # 状态里有账号掩码/实例ID/余额，不能进浏览器缓存
+          hdr=$(curl -s -D - -o /dev/null -b /tmp/ci-ck3 http://127.0.0.1:8599/api/status)
+          echo "$hdr" | grep -qi '^cache-control: no-store' || fail "/api/status 应带 cache-control: no-store"
+          echo "✅ HEAD 与 no-store 生效"

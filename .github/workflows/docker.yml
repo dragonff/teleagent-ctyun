@@ -1,0 +1,171 @@
+name: Docker
+
+# 构建多架构镜像并推送到 GitHub Container Registry（ghcr.io）
+#   push 到 main        → :beta（浮动标签，配合 Watchtower / docker compose pull 更新）
+#   push tag v2.1.13    → :2.1.13 / :2.1 / :latest（语义化固定标签）
+#   任意提交            → :sha-xxxxxxx（可回溯）
+# 手动触发：Actions 页面点 Run workflow
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+env:
+  # ghcr 要求全小写；仓库名与镜像名保持一致
+  IMAGE: ghcr.io/${{ github.repository_owner }}/teleagent-ctyun
+
+permissions:
+  contents: read
+  packages: write
+  actions: read # 读取 CI 结论作为发布门禁
+
+concurrency:
+  # 必须全局串行：同一个 major.minor 的多个 tag 若并行推 2.2 标签，
+  # 后完成的旧构建可能把 2.2 覆盖回旧版本。
+  group: docker-publish
+  # 多架构 manifest 推送中途被取消会留下半成品标签
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      # 版本一致性在本工作流里再校验一次：门禁允许「同一提交在 main 上跑绿的 CI」放行，
+      # 那条 CI 不会执行 tag 校验步骤，所以不能只靠 CI 保证 tag 与版本号一致。
+      - name: 校验 tag 与 package.json 版本一致
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag="${GITHUB_REF#refs/tags/v}"
+          ver="$(node -p "require('./package.json').version")"
+          if [ "$tag" != "$ver" ]; then
+            echo "❌ tag v$tag 与 package.json 版本 $ver 不一致，中止发版"
+            exit 1
+          fi
+          echo "✅ tag v$tag 与版本一致"
+
+      # CI 失败绝不发版：v2.2.38~40 的 CI 连红三版，镜像却照常推送，
+      # 原因是 docker.yml 与 ci.yml 没有任何结论关联。tag 推送现在也会触发 CI。
+      - name: 等待 CI 通过（失败则中止发版）
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const sha = context.sha;
+            let run = null;
+            const isTag = context.ref.startsWith('refs/tags/');
+            const refName = context.ref.replace(/^refs\/(heads|tags)\//, '');
+            const isDispatch = context.eventName === 'workflow_dispatch';
+            // 按 ref 区分本次推送：tag 推送时 CI 的 head_branch 可能是空、tag 名，
+            // 也可能是提交所在分支（REST 实测三种都出现过）。
+            // tag 的版本一致性在下一个步骤里独立校验，所以这里放宽不会放行错版本。
+            // tag 推送时 CI 的 head_branch 还可以是「提交所在分支」（如 feature/x），
+            // 三种都出现过。按 head_sha 查找时同提交必然是同一份代码，
+            // 版本一致性又由下一步独立校验，因此 tag 场景接受任意分支名。
+            const strictRef = (r) => isTag
+              ? true
+              : (r.head_branch === refName);
+            const looseRef = strictRef;
+            // CI job 允许 15 分钟，加上排队，门禁窗口给到 25 分钟（100 × 15s），
+            // 否则 runner 排队时会出现「CI 还在跑、门禁先超时」的假失败。
+            const MAX_TRIES = 100;
+            for (let i = 0; i < MAX_TRIES; i++) {
+              // 必须用 listWorkflowRuns（带 workflow_id）而不是 listWorkflowRunsForRepo：
+              // 后者的官方参数里没有 workflow_id，传了会被静默忽略，
+              // 实际上变成「全仓库 run 里按 name 过滤」。
+              const { data } = await github.rest.actions.listWorkflowRuns({
+                owner: context.repo.owner, repo: context.repo.repo,
+                workflow_id: 'ci.yml', head_sha: sha, per_page: 100,
+              });
+              const all = (data.workflow_runs || []).filter((r) =>
+                r.head_sha === sha && r.event === 'push' && (!r.name || r.name === 'CI'));
+              // 先只认 tag/分支严格匹配的 run；等一半窗口还没有，才接受同提交 main 上的
+              // 那条（tag 版本一致性已在本工作流校验过），并留下警告。
+              let hits = all.filter((r) => (isDispatch ? true : strictRef(r)));
+              if (!hits.length && isTag && i >= MAX_TRIES / 2) {
+                hits = all.filter((r) => looseRef(r));
+                if (hits.length) core.warning('未找到该 tag 触发的 CI，回退使用同提交在 main 上的 CI 结论');
+              }
+              // 新→旧。2026-11 发布事故：这里少写一个 `=>`，
+              // 语法合法但运行时 TypeError，整个步骤失败，镜像永远不会构建。
+              const sorted = hits.slice().sort((a, b) => +new Date(b.created_at) - +new Date(a.created_at));
+              if (sorted.length) {
+                const newest = sorted[0];
+                if (newest.status !== 'completed') {
+                  run = newest;
+                } else if (newest.conclusion === 'cancelled') {
+                  // 并发组取消/手动取消不是代码问题：有更早的成功记录就认它，
+                  // 否则重跑 tag 也救不回来，用户只能干等。
+                  run = sorted.find((r) => r.conclusion === 'success') || newest;
+                } else {
+                  run = newest;
+                }
+                if (run.status === 'completed') break;
+              }
+              core.info(`CI ${sorted.length ? sorted.map((r) => (r.head_branch || '-') + ':' + r.status + '/' + r.conclusion).join(', ') : '未找到'}，15 秒后重试（${i + 1}/${MAX_TRIES}）...`);
+              await new Promise((r) => setTimeout(r, 15000));
+            }
+            core.info(`CI 结论: ${run ? run.status + '/' + run.conclusion : '未找到'}`);
+            if (!run) core.setFailed('未找到 CI run（提交是否已推到 main？tag 打在分支提交上时 CI 不会按 tag 触发）');
+            else if (run.status === 'completed' && run.conclusion !== 'success') {
+              core.setFailed(`CI 未通过（${run.status}/${run.conclusion}），中止镜像发布`);
+            } else if (run.status !== 'completed') {
+              core.setFailed(`等待 CI 超时（仍为 ${run.status}，可能还在排队），中止镜像发布`);
+            }
+
+      - name: 准备 QEMU（arm64 模拟）
+        uses: docker/setup-qemu-action@v3
+
+      - name: 准备 Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 登录 ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 计算镜像标签
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=beta,enable=${{ github.ref == 'refs/heads/main' }}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=sha,prefix=sha-,format=short
+          labels: |
+            org.opencontainers.image.title=teleagent-ctyun
+            org.opencontainers.image.description=TeleAgent 云电脑控制台（社区修复版）：实例保活 / 每日积分 / 电源管理
+            org.opencontainers.image.licenses=NOASSERTION
+
+      - name: 记录构建时刻（北京时间）
+        id: buildtime
+        run: echo "date=$(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M')" >> "$GITHUB_OUTPUT"
+
+      - name: 构建并推送
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          # NAS 多为 amd64，Apple Silicon / 树莓派需要 arm64，两个都出
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            # CI 直连 Docker Hub，用官方源；国内本地构建仍默认走 daocloud 镜像
+            NODE_IMAGE=node:22-alpine
+            # 面板页头显示的「更新日期」与提交号，构建时写进镜像内的 build-info.json
+            BUILD_DATE=${{ steps.buildtime.outputs.date }}
+            GIT_REVISION=${{ github.sha }}
+          # 关掉 provenance，避免 manifest 里多出 attestation 条目干扰老版本 Watchtower
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

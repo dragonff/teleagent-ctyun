@@ -1,0 +1,8 @@
+node_modules
+data
+.git
+.env
+*.log
+*.md
+test
+start-dashboard.ps1

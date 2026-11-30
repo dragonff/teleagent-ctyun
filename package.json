@@ -1,0 +1,16 @@
+{
+  "name": "teleagent-ctyun",
+  "version": "2.2.51",
+  "description": "TeleAgent 云电脑保活 + 每日积分 + 电源管理控制台（社区修复版）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test --test-force-exit --test-timeout=60000"
+  },
+  "engines": {
+    "node": ">=22.22.2 <23 || >=24.15.0"
+  },
+  "devDependencies": {
+    "jsdom": "^31.0.1"
+  }
+}

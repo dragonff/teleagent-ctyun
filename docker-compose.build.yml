@@ -1,0 +1,15 @@
+# 源码构建覆盖文件（可选）
+# 用途：不想拉镜像、想改代码后本地构建时叠加在 docker-compose.yml 之上。
+#
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+#
+# 产生的本地镜像叫 teleagent-ctyun:local，不会覆盖 ghcr 的标签，便于两者切换。
+
+services:
+  teleagent-ctyun:
+    image: teleagent-ctyun:local
+    build:
+      context: .
+      args:
+        # 国内构建默认走 DaoCloud 加速；直连 Docker Hub 正常时设 NODE_IMAGE=node:22-alpine
+        NODE_IMAGE: ${NODE_IMAGE:-docker.m.daocloud.io/library/node:22-alpine}

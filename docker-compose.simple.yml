@@ -1,0 +1,37 @@
+# 极简版 compose —— 和 LitePan 那种写法一致：一个文件、不用 .env、不 clone 源码
+#
+# 用法：把本文件存成 docker-compose.yml → docker compose up -d
+# 想用 .env 管理端口与镜像标签，请用仓库根目录的 docker-compose.yml（变量已参数化）。
+#
+# 这里**没有**账号密码：容器起来后打开 http://<机器IP>:8590 会自动跳到 /setup，
+# 第一次在那里设管理员账号密码（写入 data/config.json，重启、重建容器都不丢）。
+
+services:
+  teleagent-ctyun:
+    # 不写标签 = latest，只在发版时更新（最新正式版）
+    # 想冻结某一版：改成 .../teleagent-ctyun:2.1.13
+    image: ghcr.io/dragonff/teleagent-ctyun
+    container_name: teleagent-ctyun
+    restart: unless-stopped
+
+    ports:
+      # 前面挂反代/隧道时改成 "127.0.0.1:8590:8590"
+      - "8590:8590"
+
+    environment:
+      - TZ=Asia/Shanghai
+      - PORT=8590
+      - TA_HOST=0.0.0.0
+      # 可选：给首次初始化加一道口令。
+      # ⚠️ 经反代/隧道访问时**必须设**，否则初始化会被拒绝（防他人抢先设管理员）
+      # - TA_SETUP_TOKEN=随机字符串
+
+    volumes:
+      # JWT / 加密后的 TeleAgent 密码 / .secret / config.json（含面板账号密码哈希）都在这里
+      - ./data:/app/data
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

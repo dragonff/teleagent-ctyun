@@ -1,0 +1,15 @@
+# Runtime data (JWT credentials, logs, state) - NEVER commit
+data/
+# Credentials / keys
+.secret
+jwt.txt
+.env
+# Dependencies
+node_modules/
+# Local debug artifacts
+.start.err
+.t2.log
+*.log
+# 损坏的密钥备份（loadSecret 自愈时生成）
+.secret.bad-*
+build-info.json
