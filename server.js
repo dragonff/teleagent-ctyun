@@ -1032,6 +1032,16 @@ if (panelAuth.setupRequired) {
   ].join('\n'));
 }
 
+// 长连接与请求头超时：Node 默认 keepAliveTimeout 只有 5 秒，而常见反向代理
+// （Nginx 默认 keepalive_timeout 60s、Lucky / Cloudflare Tunnel 同量级）会把
+// 请求发到一条 Node 已经关掉的连接上，表现为「偶发 502 / 白屏，刷新一下又好了」。
+// 规则是「让 Node 比反代晚关」：这里提到 65 秒，由反代先回收空闲连接。
+// headersTimeout 必须大于 keepAliveTimeout，否则 Node 会拒绝启动。
+// requestTimeout 保持默认 300 秒：登录要过滑块、批量刷新要串行请求平台，
+// 放到无限（0）反而给慢速攻击留了口子。
+server.keepAliveTimeout = 65 * 1000;
+server.headersTimeout = 66 * 1000;
+
 server.listen(PORT, HOST, () => {
   const shown = HOST === '0.0.0.0' ? '127.0.0.1（已监听全部网卡）' : HOST;
   log.info('System', `teleagent-ctyun 已就绪: http://${shown}:${PORT}（${AppVersion.text()}）`);
