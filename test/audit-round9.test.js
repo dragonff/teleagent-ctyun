@@ -9,6 +9,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const net = require('net');
 const { spawn } = require('child_process');
 
 const PanelAuth = require('../lib/panelauth');
@@ -17,9 +18,32 @@ const silentLog = { info() {}, warn() {}, error() {}, debug() {} };
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ta-audit9-'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// 端口不能用随机段硬猜：round7/8/9 三段随机区间互相重叠，并行跑时会撞上同一个端口，
+// 表现成「子进程起不来 → fetch 一直失败」的偶发红。改为向系统要一个空闲端口。
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.unref();
+    s.on('error', reject);
+    s.listen(0, '127.0.0.1', () => {
+      const p = s.address().port;
+      s.close(() => resolve(p));
+    });
+  });
+}
+
+function stopChild(child) {
+  return new Promise((res) => {
+    if (child.exitCode !== null || child.signalCode !== null) return res();
+    const t = setTimeout(res, 3000);
+    child.once('exit', () => { clearTimeout(t); res(); });
+    child.kill();
+  });
+}
+
 async function withServer(fn) {
   const dir = tmp();
-  const port = 8800 + Math.floor(Math.random() * 200);
+  const port = await freePort();
   const child = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
     cwd: ROOT,
     env: Object.assign({}, process.env, {
@@ -36,9 +60,20 @@ async function withServer(fn) {
     }
     await fn(base);
   } finally {
-    child.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
+    // 子进程退出前还在写 data 目录（配置落盘 / 日志 flush），立刻 rm 会撞上
+    // ENOTEMPTY: Directory not empty —— 先等它真的退出再删，并带重试兜底。
+    await stopChild(child);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
+}
+
+function stopChild(child) {
+  return new Promise((res) => {
+    if (child.exitCode !== null || child.signalCode !== null) return res();
+    const t = setTimeout(res, 3000);
+    child.once('exit', () => { clearTimeout(t); res(); });
+    child.kill();
+  });
 }
 
 async function panelLogin(base) {
