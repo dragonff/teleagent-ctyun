@@ -52,7 +52,8 @@ async function boot(opts = {}) {
         if (u.includes('/api/status')) {
           const m = /acct=([^&]+)/.exec(u);
           const id = m ? decodeURIComponent(m[1]) : 'aaa';
-          return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(STATUS[id] || STATUS.aaa)), headers: new Map() };
+          const mine = (opts.status && opts.status[id]) || STATUS[id] || STATUS.aaa;
+          return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(mine)), headers: new Map() };
         }
         if (u.includes('/api/accounts/reorder')) {
           const body = JSON.parse((opt && opt.body) || '{}');
@@ -833,4 +834,55 @@ test('登录类 POST 带 15 秒超时信号（不会永久禁用按钮）', asyn
   assert.equal(signal, 'set', '登录请求必须带 AbortSignal');
   assert.equal(w.document.getElementById('lg-login').disabled, false, '请求完成后按钮应恢复');
   w.close();
+});
+
+// 账号芯片的状态点：必须反映「能不能用」，不能只看登录态。
+// 事故背景：账号被平台封禁（保活 state=error）时 JWT 仍然有效，芯片一直是绿点，
+// 右侧卡片却同时挂「异常」徽章，两侧口径打架。
+test('账号芯片状态点：保活异常时不能还是绿点', async () => {
+  const st = mkStatus('aaa', 'A账号', 1800, '08:05', 30, '04:30');
+  st.accounts[0] = Object.assign({}, st.accounts[0], {
+    keepalive_state: 'error', keepalive_enabled: true, keepalive_error: '用户被封禁',
+  });
+  const dom = await boot({ status: { aaa: st } });
+  const doc = dom.window.document;
+  const chip = doc.querySelector('#acct-chips .chip.on');
+  const dot = chip.querySelector('.st');
+  assert.ok(dot.classList.contains('err'), '保活失败必须显示红点');
+  assert.equal(dot.classList.contains('ok'), false, '不能同时带 ok');
+  assert.match(chip.getAttribute('title') || '', /保活异常：用户被封禁/, '悬浮提示要给出失败原因');
+  dom.window.close();
+});
+
+test('账号芯片状态点：登录有效且保活正常为绿，登录失效为红', async () => {
+  const ok = mkStatus('aaa', 'A账号', 1800, '08:05', 30, '04:30');
+  let dom = await boot({ status: { aaa: ok } });
+  let dot = dom.window.document.querySelector('#acct-chips .chip.on .st');
+  assert.ok(dot.classList.contains('ok'), '正常账号仍是绿点');
+  dom.window.close();
+
+  const bad = mkStatus('aaa', 'A账号', 1800, '08:05', 30, '04:30');
+  bad.accounts[0] = Object.assign({}, bad.accounts[0], { auth_ok: false });
+  dom = await boot({ status: { aaa: bad } });
+  const doc = dom.window.document;
+  dot = doc.querySelector('#acct-chips .chip.on .st');
+  assert.ok(dot.classList.contains('err'), '登录失效显示红点');
+  assert.match(doc.querySelector('#acct-chips .chip.on').getAttribute('title') || '', /登录已失效/);
+  dom.window.close();
+});
+
+test('账号芯片状态点：用户主动关掉保活、启动中/自愈中不误报为故障', async () => {
+  const off = mkStatus('aaa', 'A账号', 1800, '08:05', 30, '04:30');
+  off.accounts[0] = Object.assign({}, off.accounts[0], { keepalive_state: 'off', keepalive_enabled: false });
+  let dom = await boot({ status: { aaa: off } });
+  let dot = dom.window.document.querySelector('#acct-chips .chip.on .st');
+  assert.ok(dot.classList.contains('ok'), '主动关闭保活不该标红');
+  dom.window.close();
+
+  const healing = mkStatus('aaa', 'A账号', 1800, '08:05', 30, '04:30');
+  healing.accounts[0] = Object.assign({}, healing.accounts[0], { keepalive_state: 'healing', keepalive_enabled: true });
+  dom = await boot({ status: { aaa: healing } });
+  dot = dom.window.document.querySelector('#acct-chips .chip.on .st');
+  assert.ok(dot.classList.contains('warn'), '自愈中用黄点区分');
+  dom.window.close();
 });

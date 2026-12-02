@@ -257,6 +257,7 @@ input[type=checkbox]{accent-color:var(--primary);cursor:pointer}
 .chip .st{width:6px;height:6px;border-radius:50%;background:var(--dim);flex:none}
 .chip .st.ok{background:var(--ok);box-shadow:0 0 7px rgba(52,211,153,.7)}
 .chip .st.err{background:var(--err);box-shadow:0 0 7px rgba(251,113,133,.6)}
+.chip .st.warn{background:var(--warn);box-shadow:0 0 7px rgba(251,191,36,.7)}
 .chip .st.off{background:#5a5272}
 .acct-empty{background:rgba(23,20,38,.6);border:1px dashed var(--line);border-radius:12px;padding:14px;
   color:var(--sub);font-size:12.5px;margin-bottom:13px;display:none}
@@ -898,21 +899,31 @@ function resetOverview() {
   ACCT_BAR_SIG = '';
 }
 
-// 顶部账号芯片：绿点=已登录保活中，红点=未登录，灰点=已停用
+// 顶部账号芯片：绿点=登录有效且保活正常，红点=登录失效或保活异常，黄点=启动中/自愈中，灰点=已停用
+// 只看 auth_ok 是不够的：平台封禁、实例拉不起来时 JWT 依然有效，只显示绿点会让人以为一切正常，
+// 而卡片上同时挂着「异常」徽章 —— 两处口径必须一致。
 function renderAcctBar() {
   const list = (S && S.accounts) || [];
   // 3 秒轮询会反复调用；内容没变时别重建 DOM，否则每轮都把键盘焦点和 title 气泡清掉
   const sig = JSON.stringify([ACCT, list.map((a) => [a.id, a.name, a.enabled, a.auth_ok, a.balance,
-    a.used_today, a.expiring_total, a.expiring_date])]);
+    a.used_today, a.expiring_total, a.expiring_date,
+    a.keepalive_state, a.keepalive_error, a.keepalive_enabled])]);
   if (sig === ACCT_BAR_SIG) return;
   ACCT_BAR_SIG = sig;
   $('acct-chips').innerHTML = list.map((a) => {
-    const st = !a.enabled ? 'off' : (a.auth_ok ? 'ok' : 'err');
-    // 悬浮说明：不切账号也能看到各账号的余额 / 今日消耗 / 最近到期
+    // 保活被用户主动关掉（enabled=false / state=off）不算异常，别把「我关了」画成「坏了」
+    const kaOn = a.keepalive_enabled !== false;
+    const kaErr = kaOn && a.keepalive_state === 'error';
+    const kaBusy = kaOn && (a.keepalive_state === 'starting' || a.keepalive_state === 'healing');
+    const st = !a.enabled ? 'off' : (!a.auth_ok || kaErr ? 'err' : (kaBusy ? 'warn' : 'ok'));
+    // 悬浮说明：不切账号也能看到各账号的余额 / 今日消耗 / 最近到期，以及为什么是红点
     const tip = [
       a.balance != null ? `余额 ${a.balance}` : '',
       a.used_today != null ? `今日消耗 ${fmtNum(a.used_today)}` : '',
       a.expiring_total ? `${shortDate(a.expiring_date)} 到期 ${fmtNum(a.expiring_total)}` : '',
+      a.enabled && !a.auth_ok ? '登录已失效' : '',
+      kaErr ? `保活异常${a.keepalive_error ? '：' + String(a.keepalive_error).slice(0, 60) : ''}` : '',
+      kaBusy ? (a.keepalive_state === 'healing' ? '自愈中' : '启动中') : '',
     ].filter(Boolean).join(' · ');
     return `<div class="chip ${a.id === ACCT ? 'on' : ''}" data-id="${a.id}" role="tab" tabindex="0"`
       + ` aria-selected="${a.id === ACCT}"${tip ? ` title="${esc(tip)}"` : ''}>`
