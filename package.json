@@ -1,6 +1,6 @@
 {
   "name": "teleagent-ctyun",
-  "version": "2.2.53",
+  "version": "2.2.54",
   "description": "TeleAgent 云电脑保活 + 每日积分 + 电源管理控制台（社区修复版）",
   "main": "server.js",
   "scripts": {
