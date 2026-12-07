@@ -98,3 +98,23 @@ test('实例拉起超时后下一轮缩短到 3 分钟，成功后恢复常规�
   ka.lastError = '会话已失效(401)';
   assert.strictEqual(ka._loopDelaySec(), 1800, '401 不该被加密请求');
 });
+
+test('平台 http-403 后下一轮缩短到 3 分钟，成功后恢复常规间隔', () => {
+  const ka = makeKa();
+  ka.refreshSec = 1800;
+  ka.lastError = 'api-server error 1: simple describe desktop: ctyunsdk: api error, code http-403: {"requestId":"abc"}';
+  assert.strictEqual(ka._loopDelaySec(), 180, '403 不该等满 30 分钟');
+  ka.lastError = '';
+  assert.strictEqual(ka._loopDelaySec(), 1800, '成功一轮后恢复常规间隔');
+  ka.lastError = 'api error, code http-500: 服务不可用';
+  assert.strictEqual(ka._loopDelaySec(), 1800, '其他 HTTP 错误不该被加密请求');
+});
+
+test('快速重试不会把小于 3 分钟的常规间隔放大', () => {
+  const ka = makeKa();
+  ka.refreshSec = 60;
+  ka.lastError = 'api error, code http-403: 瞬时错误';
+  assert.strictEqual(ka._loopDelaySec(), 60, 'refreshSec=60 时不应放大到 180');
+  ka.lastError = '实例拉起超时';
+  assert.strictEqual(ka._loopDelaySec(), 60, '拉起超时同样不应放大短间隔');
+});
