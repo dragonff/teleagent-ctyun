@@ -6,6 +6,9 @@
 // 数据布局见 lib/accounts.js 头部注释。
 'use strict';
 
+// 必须在其它模块之前：平台域名在部分 Docker 环境下 AAAA 解析失败会拖垮全部保活。
+require('./lib/dnsfix').installIPv4ForPlatform();
+
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
