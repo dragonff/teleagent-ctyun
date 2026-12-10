@@ -6,13 +6,42 @@ const assert = require('node:assert');
 const dns = require('dns');
 const { installIPv4ForPlatform, PLATFORM_HOST } = require('../lib/dnsfix');
 
-test('平台域名正则只匹配 teleai.com.cn 系', () => {
+test('平台域名正则匹配 teleai.com.cn 系与企业微信通知域名', () => {
   assert.ok(PLATFORM_HOST.test('agent.teleai.com.cn'));
   assert.ok(PLATFORM_HOST.test('www.teleai.com.cn'));
   assert.ok(PLATFORM_HOST.test('teleai.com.cn'));
+  assert.ok(PLATFORM_HOST.test('qyapi.weixin.qq.com'));
+  assert.ok(PLATFORM_HOST.test('weixin.qq.com'));
   assert.ok(!PLATFORM_HOST.test('teleai.com.cn.evil.com'));
   assert.ok(!PLATFORM_HOST.test('notteleai.com.cn'));
+  assert.ok(!PLATFORM_HOST.test('qyapi.weixin.qq.com.evil.com'));
+  assert.ok(!PLATFORM_HOST.test('notweixin.qq.com'));
   assert.ok(!PLATFORM_HOST.test('api.themoviedb.org'));
+  assert.ok(!PLATFORM_HOST.test('qyapi.weixin.qq.cn'));
+});
+
+test('企业微信通知域名解析也被强制 family=4', () => {
+  const orig = dns.lookup;
+  const calls = [];
+  const fake = (host, opts, cb) => {
+    if (typeof opts === 'function') { cb = opts; opts = {}; }
+    calls.push({ host, family: opts && opts.family });
+    if (cb) cb(null, '1.2.3.4', 4);
+  };
+  try {
+    dns.lookup = fake;
+    assert.strictEqual(installIPv4ForPlatform(), true);
+    dns.lookup('qyapi.weixin.qq.com', {}, () => {});
+    dns.lookup('www.teleai.com.cn', {}, () => {});
+    dns.lookup('api.themoviedb.org', {}, () => {});
+    assert.deepStrictEqual(calls, [
+      { host: 'qyapi.weixin.qq.com', family: 4 },
+      { host: 'www.teleai.com.cn', family: 4 },
+      { host: 'api.themoviedb.org', family: undefined },
+    ]);
+  } finally {
+    dns.lookup = orig;
+  }
 });
 
 test('安装后平台域名解析被强制 family=4，其他域名保持原样', () => {
