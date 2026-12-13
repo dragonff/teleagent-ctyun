@@ -118,3 +118,29 @@ test('快速重试不会把小于 3 分钟的常规间隔放大', () => {
   ka.lastError = '实例拉起超时';
   assert.strictEqual(ka._loopDelaySec(), 60, '拉起超时同样不应放大短间隔');
 });
+
+test('循环里 403 与成功交替不通知，连续两轮 403 才推一条', async () => {
+  const events = [];
+  const ka = new KeepAlive(auth, { keepalive: { enabled: true, mode: 'ticket', refreshSec: 0.02 } }, silentLog, {
+    event: async (key) => { events.push(key); return { ok: true }; },
+  });
+  ka.refreshSec = 0.01;
+  ka.sleepChunkMs = 5;
+  let n = 0;
+  // 轮次序列：403 → 成功 → 成功 → 403 → 403 → 成功…
+  ka._ticketRoundOnce = async function () {
+    n++;
+    if ([1, 4, 5].includes(n)) throw new Error('api error, code http-403');
+    this.cycles++;
+    this.state = 'online';
+    this.lastError = '';
+    this._transientPending = false;
+  };
+
+  ka.start('test-jwt');
+  await sleep(260);
+  ka.stop(true);
+
+  assert.ok(n >= 6, `应跑够 6 轮验证连续 403，实际 ${n} 轮`);
+  assert.deepEqual(events, ['keepalive-fail'], '交替抖动不打扰用户，连续两轮才告警');
+});
