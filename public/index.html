@@ -9,6 +9,10 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 
 <title>TeleAgent 保活控制台</title>
+<script>
+// 尽早应用已选主题，避免先闪一下默认暗色再变色
+try{if(localStorage.getItem('ta-theme')==='green')document.documentElement.classList.add('theme-green')}catch(e){}
+</script>
 <style>
 :root{
   --bg:#0b0914;--card:rgba(20,17,36,.46);--card2:rgba(12,10,24,.6);--line:rgba(200,180,255,.22);
@@ -423,6 +427,106 @@ body.acct-drag,body.acct-drag *{cursor:grabbing!important;user-select:none!impor
   .row{padding:5px 0}
   .logs{max-height:260px;padding:11px}
 }
+/* ---- 绿白主题（明亮森系）：白玻璃卡 + 翠绿强调，顶栏按钮切换 ---- */
+/* 顶栏主题切换按钮：胶囊形，与版本徽标同高，不抢品牌名 */
+.themebtn{display:inline-flex;align-items:center;gap:5px;font:700 11px/1.2 inherit;color:var(--primary2);
+  white-space:nowrap;background:rgba(141,81,249,.12);border:1px solid rgba(179,136,255,.28);
+  border-radius:99px;padding:5px 11px;cursor:pointer;transition:.16s;font-family:inherit}
+.themebtn .ic{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;
+  stroke-linecap:round;stroke-linejoin:round}
+.themebtn:hover{border-color:var(--primary2);background:rgba(141,81,249,.2)}
+html.theme-green .themebtn{color:#047857;background:rgba(16,185,129,.13);border-color:rgba(16,185,129,.34)}
+html.theme-green .themebtn:hover{background:rgba(16,185,129,.2);border-color:rgba(5,150,105,.6)}
+/* 绿白配色变量：深绿字、白卡、翠绿主色；语义色压深以保证白底对比度 */
+html.theme-green{
+  --bg:#f2fbf6;--card:rgba(255,255,255,.78);--card2:rgba(255,255,255,.7);--line:rgba(16,130,88,.16);
+  --txt:#123527;--sub:#4c7a65;--dim:#82a696;
+  --ok:#047857;--warn:#b45309;--err:#be123c;
+  --primary:#10b981;--primary2:#059669;--violet:#34d399;--cyan:#0d9488;--gold:#c2740a;--blue:#0369a1;
+}
+html.theme-green body{
+  background:
+    radial-gradient(1150px 560px at 8% -10%,rgba(16,185,129,.20),transparent 62%),
+    radial-gradient(950px 500px at 96% 0%,rgba(110,231,183,.30),transparent 58%),
+    radial-gradient(900px 460px at 50% 108%,rgba(45,212,191,.14),transparent 60%),
+    linear-gradient(160deg,#f8fdfa 0%,#edf9f2 55%,#f4fbf7 100%);
+  background-attachment:fixed;
+}
+/* 壁纸压成浅色水印，保留质感但不破坏「绿白」基调 */
+html.theme-green #wallpaper .wp{filter:saturate(.72)}
+html.theme-green #wallpaper::after{background:linear-gradient(180deg,rgba(246,253,249,.86),rgba(242,252,246,.78) 36%,rgba(246,253,249,.72))}
+html.theme-green .logo{
+  background:linear-gradient(145deg,rgba(255,255,255,.9),rgba(16,185,129,.22));color:#047857;
+  border-color:rgba(16,185,129,.4);
+  box-shadow:0 6px 18px rgba(16,185,129,.28),inset 0 1px 0 rgba(255,255,255,.9)}
+html.theme-green .ver{color:#047857;background:rgba(16,185,129,.12);border-color:rgba(16,185,129,.3)}
+html.theme-green .foot code{color:#047857;background:rgba(16,185,129,.12)}
+html.theme-green .stat,html.theme-green .card,html.theme-green .acctbar,html.theme-green .logs{
+  box-shadow:0 10px 32px rgba(13,90,62,.10),inset 0 1px 0 rgba(255,255,255,.95),inset 0 0 0 1px rgba(255,255,255,.5)}
+html.theme-green .stat:nth-child(1) .sico{background:linear-gradient(145deg,#34d399,#059669)}
+html.theme-green .sico{box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 5px 14px rgba(13,90,62,.18)}
+html.theme-green .card:nth-child(1) .ico{background:linear-gradient(145deg,#34d399,#059669)}
+html.theme-green .big{background:linear-gradient(135deg,#0f5132 5%,#047857 55%,#10b981);-webkit-background-clip:text;background-clip:text}
+html.theme-green .card h2{border-bottom-color:rgba(16,130,88,.14)}
+html.theme-green .row{border-bottom-color:rgba(16,130,88,.09)}
+html.theme-green .card:nth-child(1){--accent:#10b981}
+html.theme-green .card:nth-child(2){--accent:#d97706}
+html.theme-green .card:nth-child(3){--accent:#e11d48}
+html.theme-green .card:nth-child(4){--accent:#0d9488}
+html.theme-green .card:nth-child(7){--accent:#059669}
+html.theme-green .p-off{background:rgba(76,122,101,.1);color:var(--sub);border-color:rgba(76,122,101,.22)}
+html.theme-green .btn{background:rgba(16,185,129,.08);border-color:rgba(16,185,129,.26);color:#0b3d2a}
+html.theme-green .btn.primary{background:linear-gradient(135deg,#10b981,#059669);border-color:rgba(16,185,129,.55);color:#fff;
+  box-shadow:0 4px 14px rgba(5,150,105,.3)}
+html.theme-green .btn.danger{background:linear-gradient(135deg,#e11d48,#9f1239);border-color:rgba(225,29,72,.35);color:#fff2f4}
+html.theme-green .logline .t{color:#7fa391}
+html.theme-green .logline .s{color:#93b3a4}
+html.theme-green .bar{background:rgba(16,185,129,.13)}
+html.theme-green .bar i{background:linear-gradient(90deg,#059669,#0d9488)}
+html.theme-green .modal{background:rgba(9,42,29,.42)}
+html.theme-green .mbox{background:linear-gradient(155deg,#ffffff,#f2fbf6);border-color:rgba(16,185,129,.3);
+  box-shadow:0 28px 70px rgba(9,60,40,.28)}
+html.theme-green input[type=time],html.theme-green input[type=number],html.theme-green select,html.theme-green .inp{
+  background:rgba(255,255,255,.9);border-color:rgba(16,130,88,.26);color:var(--txt)}
+html.theme-green input[type=time]:focus,html.theme-green input[type=number]:focus,html.theme-green select:focus,html.theme-green .inp:focus{
+  border-color:rgba(16,185,129,.75);box-shadow:0 0 0 3px rgba(16,185,129,.15)}
+html.theme-green .sw-track{background:rgba(76,122,101,.22)}
+html.theme-green .sw-track::after{background:#fff;box-shadow:0 1px 3px rgba(9,60,40,.25)}
+html.theme-green .sw input:checked + .sw-track{background:linear-gradient(135deg,#10b981,#059669);
+  border-color:rgba(16,185,129,.75);box-shadow:0 0 10px rgba(16,185,129,.3)}
+html.theme-green .chip{background:rgba(16,185,129,.07);border-color:rgba(16,130,88,.2)}
+html.theme-green .chip.on{background:linear-gradient(135deg,rgba(16,185,129,.92),rgba(5,150,105,.86));
+  border-color:rgba(5,150,105,.7);color:#fff;box-shadow:0 4px 14px rgba(5,150,105,.28)}
+html.theme-green .chip .st.off{background:#a6c7b7}
+html.theme-green .acct-empty{background:rgba(255,255,255,.66)}
+html.theme-green .achandle:hover{background:rgba(16,185,129,.14);color:#047857}
+html.theme-green .amrow.dragging{background:rgba(16,185,129,.1);box-shadow:0 12px 28px rgba(9,60,40,.18)}
+html.theme-green .amrow.drop-before::before,html.theme-green .amrow.drop-after::after{
+  background:linear-gradient(90deg,#34d399,#0d9488);box-shadow:0 0 8px rgba(16,185,129,.55)}
+html.theme-green .tabs{box-shadow:0 8px 22px rgba(13,90,62,.08)}
+html.theme-green .tab.on{background:linear-gradient(135deg,#10b981,#059669);color:#fff;
+  box-shadow:0 4px 14px rgba(5,150,105,.28),inset 0 1px 0 rgba(255,255,255,.28)}
+html.theme-green .sechead::after{background:linear-gradient(90deg,rgba(16,130,88,.24),transparent)}
+html.theme-green .toast{background:linear-gradient(135deg,rgba(255,255,255,.98),rgba(240,251,245,.98));
+  border-color:rgba(16,185,129,.32);border-left-color:#10b981;color:#123527;
+  box-shadow:0 16px 40px rgba(9,60,40,.2)}
+html.theme-green .spark i{background:linear-gradient(180deg,#6ee7b7,#34d399)}
+html.theme-green .spark i.zero{background:rgba(16,185,129,.12)}
+html.theme-green .evgrid label{background:rgba(16,185,129,.06)}
+html.theme-green .evgrid label:hover{background:rgba(16,185,129,.12);border-color:rgba(16,185,129,.32)}
+html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
+@media(hover:hover){
+  html.theme-green .card:hover{border-color:rgba(16,185,129,.42);
+    box-shadow:0 16px 40px rgba(13,90,62,.15),inset 0 1px 0 rgba(255,255,255,.95)}
+  html.theme-green .btn:hover{background:rgba(16,185,129,.16);border-color:rgba(16,185,129,.5)}
+  html.theme-green .btn.primary:hover{background:linear-gradient(135deg,#34d399,#059669);box-shadow:0 6px 20px rgba(5,150,105,.38)}
+  html.theme-green .btn.danger:hover{background:linear-gradient(135deg,#f43f5e,#be123c)}
+  html.theme-green .logline:hover{background:rgba(16,185,129,.06)}
+  html.theme-green .chip:hover{border-color:rgba(16,185,129,.5);color:var(--txt)}
+}
+@media(max-width:640px){
+  .themebtn{font-size:10px;padding:4px 9px}
+}
 </style>
 </head>
 <body>
@@ -443,6 +547,8 @@ body.acct-drag,body.acct-drag *{cursor:grabbing!important;user-select:none!impor
 <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
 <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
 <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="5" r="1.7"/><circle cx="15" cy="5" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="19" r="1.7"/><circle cx="15" cy="19" r="1.7"/></symbol>
+<symbol id="i-leaf" viewBox="0 0 24 24"><path d="M20 4c-8 0-14 4-14 11a5 5 0 0 0 5 5c7 0 9-8 9-16Z"/><path d="M4 20c3-6 8-9 13-11"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></symbol>
 </svg>
 <div id="wallpaper"><div class="wp" id="wp-a"></div><div class="wp" id="wp-b"></div></div>
 <div class="wrap">
@@ -452,6 +558,9 @@ body.acct-drag,body.acct-drag *{cursor:grabbing!important;user-select:none!impor
       <h1>TeleAgent <span>保活控制台</span></h1>
       <div class="sub">会话心跳 · 每日积分 · 电源管理 · 机器状态</div>
     </div>
+    <button class="themebtn" id="theme-toggle" type="button" aria-label="切换到绿白主题" title="切换到绿白主题">
+      <svg class="ic" aria-hidden="true"><use id="theme-ico" href="#i-leaf"/></svg><span id="theme-txt">绿白</span>
+    </button>
     <div class="ver" id="ver">--</div>
   </div>
 
@@ -743,6 +852,26 @@ let ptRefreshUntil = 0;
 let ptRefreshTimer = null;
 // 上一次渲染时用的账号：用来判断「刚切过账号」，切了就必须重填输入框
 let RENDER_ACCT = null;
+
+// 主题：默认暗紫（紫夜），可切绿白；选择记在本机 localStorage，刷新不丢
+const THEME_KEY = 'ta-theme';
+function themeIsGreen() { return document.documentElement.classList.contains('theme-green'); }
+function applyThemeUI() {
+  const green = themeIsGreen();
+  const btn = $('theme-toggle'), txt = $('theme-txt'), ico = $('theme-ico');
+  if (!btn) return;
+  if (txt) txt.textContent = green ? '紫夜' : '绿白';
+  if (ico) ico.setAttribute('href', green ? '#i-moon' : '#i-leaf');
+  const tip = green ? '切换到紫夜主题' : '切换到绿白主题';
+  btn.title = tip;
+  btn.setAttribute('aria-label', tip);
+  btn.setAttribute('aria-pressed', green ? 'true' : 'false');
+}
+function setTheme(green) {
+  document.documentElement.classList.toggle('theme-green', !!green);
+  try { localStorage.setItem(THEME_KEY, green ? 'green' : 'violet'); } catch (e) {}
+  applyThemeUI();
+}
 
 function withAcct(url) {
   if (!ACCT) return url;
@@ -1967,6 +2096,8 @@ async function loadNotify() {
     if (j.ok) fillNotify(j.notify);
   } catch (e) { console.error('[notify]', e); }
 }
+applyThemeUI();
+$('theme-toggle').onclick = () => setTheme(!themeIsGreen());
 loadNotify();
 </script>
 </body>
