@@ -886,3 +886,64 @@ test('账号芯片状态点：用户主动关掉保活、启动中/自愈中不�
   assert.ok(dot.classList.contains('warn'), '自愈中用黄点区分');
   dom.window.close();
 });
+
+// 多渠道通知：切换推送方式只显示对应配置区；保存时按当前渠道提交字段，
+// 已保存的密钥留空不提交（由后端的「空串=保持原值」兜底）。
+test('通知设置：多渠道切换面板与按渠道提交字段', async () => {
+  const patches = [];
+  const dom = await boot({ onNotifyPatch: (p) => patches.push(p) });
+  const doc = dom.window.document;
+  const get = (id) => doc.getElementById(id);
+  await wait(120);
+
+  assert.equal(get('nt-app').style.display, '', '默认 app 显示企微应用区');
+  assert.equal(get('nt-bark').style.display, 'none');
+
+  get('nt-mode').value = 'bark';
+  get('nt-mode').dispatchEvent(new dom.window.Event('change'));
+  assert.equal(get('nt-bark').style.display, '', '切到 Bark 显示 Bark 区');
+  assert.equal(get('nt-app').style.display, 'none', '企微应用区隐藏');
+  assert.equal(get('nt-telegram').style.display, 'none');
+
+  get('nt-bark-url').value = 'https://api.day.app';
+  get('nt-bark-key').value = 'DEVKEY';
+  get('nt-save').click();
+  await wait(200);
+  assert.equal(patches.length, 1);
+  assert.equal(patches[0].mode, 'bark');
+  assert.equal(patches[0].barkKey, 'DEVKEY');
+  assert.equal(patches[0].barkUrl, 'https://api.day.app');
+  assert.equal(patches[0].corpSecret, undefined, '不应带上企微字段');
+
+  get('nt-mode').value = 'telegram';
+  get('nt-mode').dispatchEvent(new dom.window.Event('change'));
+  assert.equal(get('nt-telegram').style.display, '');
+  assert.equal(get('nt-bark').style.display, 'none');
+  dom.window.close();
+});
+
+test('通知设置：多渠道密钥只回填占位提示、留空保存不覆盖已存值', async () => {
+  const patches = [];
+  const dom = await boot({
+    notify: { mode: 'telegram', enabled: true, has_telegram_token: true, telegramChatId: '12345' },
+    onNotifyPatch: (p) => patches.push(p),
+  });
+  const doc = dom.window.document;
+  const get = (id) => doc.getElementById(id);
+  await wait(150);
+
+  assert.equal(get('nt-mode').value, 'telegram');
+  assert.equal(get('nt-telegram').style.display, '');
+  assert.equal(get('nt-telegram-token').value, '', 'Token 不回显明文');
+  assert.match(get('nt-telegram-token').placeholder, /已保存/);
+  assert.equal(get('nt-telegram-chat').value, '12345', '非密钥字段正常回填');
+  assert.match(get('nt-pill').textContent, /Telegram/);
+
+  get('nt-save').click();
+  await wait(200);
+  assert.equal(patches.length, 1);
+  assert.equal(patches[0].mode, 'telegram');
+  assert.equal(patches[0].telegramToken, undefined, '留空不能提交空串覆盖已存 Token');
+  assert.equal(patches[0].telegramChatId, '12345');
+  dom.window.close();
+});

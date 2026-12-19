@@ -22,7 +22,7 @@ const AccountRuntime = require('./lib/runtime');
 const SysMon = require('./lib/sysmon');
 const AppVersion = require('./lib/version');
 const Wallpaper = require('./lib/wallpaper');
-const { normalizePoints, normalizeKeepalive, normalizeNotify, normalizeNotifyEvents, normalizePlan, NOTIFY_RE, TIME_RE } = require('./lib/settings');
+const { normalizePoints, normalizeKeepalive, normalizeNotify, normalizeNotifyEvents, normalizePlan, NOTIFY_RE, normHttpUrl, TIME_RE } = require('./lib/settings');
 const { deepMerge } = require('./lib/deepmerge');
 const { createGate } = require('./lib/gate');
 const { bjText } = require('./lib/bjtime');
@@ -169,17 +169,61 @@ function panelStatus() {
 
 function notifyStatus() {
   const n = gcfg.notify || {};
+  // 密钥 / 带 token 的 webhook 只回传「是否已保存」，绝不下发明文
   return {
     enabled: n.enabled !== false,
-    mode: n.mode === 'app' ? 'app' : 'webhook',
+    mode: NOTIFY_RE.MODES.includes(n.mode) ? n.mode : 'webhook',
     has_webhook: !!n.wecomWebhook,
     corpId: n.corpId || '',
     agentId: n.agentId || 0,
     toUser: n.toUser || '@all',
     has_secret: !!n.corpSecret,
+    barkUrl: n.barkUrl || '',
+    has_bark_key: !!n.barkKey,
+    has_serverchan_key: !!n.serverchanKey,
+    has_pushplus_token: !!n.pushplusToken,
+    ntfyUrl: n.ntfyUrl || '',
+    ntfyTopic: n.ntfyTopic || '',
+    has_ntfy_token: !!n.ntfyToken,
+    gotifyUrl: n.gotifyUrl || '',
+    has_gotify_token: !!n.gotifyToken,
+    has_dingtalk: !!n.dingtalkWebhook,
+    has_dingtalk_secret: !!n.dingtalkSecret,
+    has_feishu: !!n.feishuWebhook,
+    has_feishu_secret: !!n.feishuSecret,
+    has_telegram_token: !!n.telegramToken,
+    telegramChatId: n.telegramChatId || '',
     cooldownMin: n.cooldownMin || 30,
     events: normalizeNotifyEvents(n.events),
   };
+}
+
+// 当前通知渠道缺哪些必填项（用于「保存时开通知」的前置校验）
+function notifyMissing(n) {
+  const miss = [];
+  switch (n.mode) {
+    case 'app':
+      if (!n.corpId) miss.push('企业 CorpID');
+      if (!n.corpSecret) miss.push('应用 Secret');
+      if (!n.agentId) miss.push('应用 AgentId');
+      break;
+    case 'webhook': if (!n.wecomWebhook) miss.push('群机器人 webhook'); break;
+    case 'bark': if (!n.barkKey) miss.push('Bark 设备 Key'); break;
+    case 'serverchan': if (!n.serverchanKey) miss.push('Server酱 SendKey'); break;
+    case 'pushplus': if (!n.pushplusToken) miss.push('PushPlus Token'); break;
+    case 'ntfy': if (!n.ntfyTopic) miss.push('ntfy Topic'); break;
+    case 'gotify':
+      if (!n.gotifyUrl) miss.push('Gotify 服务器地址');
+      if (!n.gotifyToken) miss.push('Gotify App Token');
+      break;
+    case 'dingtalk': if (!n.dingtalkWebhook) miss.push('钉钉 Webhook'); break;
+    case 'feishu': if (!n.feishuWebhook) miss.push('飞书 Webhook'); break;
+    case 'telegram':
+      if (!n.telegramToken) miss.push('Telegram Bot Token');
+      if (!n.telegramChatId) miss.push('Telegram Chat ID');
+      break;
+  }
+  return miss;
 }
 
 const saveGlobal = () => accounts.save();
@@ -746,38 +790,56 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url.pathname === '/api/notify') {
       const patch = await readJson(req);
-      if (patch.wecomWebhook && !/^https:\/\/qyapi\.weixin\.qq\.com\//i.test(String(patch.wecomWebhook).trim())) {
-        return json(res, { ok: false, error: 'webhook 必须是 https://qyapi.weixin.qq.com/ 开头的地址' }, 400);
-      }
-      // Secret 输入框不回显，用户不改时提交空串 ⇒ 视为「保持原值」，
-      // 否则每保存一次（哪怕只改 toUser）都会把已配好的 Secret 抹掉
-      if (patch.corpSecret !== undefined && String(patch.corpSecret).trim() === '' && gcfg.notify && gcfg.notify.corpSecret) {
-        delete patch.corpSecret;
-      }
-      if (patch.wecomWebhook !== undefined && String(patch.wecomWebhook).trim() === '' && gcfg.notify && gcfg.notify.wecomWebhook) {
-        delete patch.wecomWebhook;
+      // 密钥类字段输入框不回显，用户不改时提交空串 ⇒ 视为「保持原值」，
+      // 否则每保存一次（哪怕只改冷却时间）都会把已配好的密钥/webhook 抹掉
+      const secretFields = ['corpSecret', 'wecomWebhook', 'barkKey', 'serverchanKey', 'pushplusToken', 'ntfyToken',
+        'gotifyToken', 'dingtalkWebhook', 'dingtalkSecret', 'feishuWebhook', 'feishuSecret', 'telegramToken'];
+      for (const f of secretFields) {
+        if (patch[f] !== undefined && String(patch[f]).trim() === '' && gcfg.notify && gcfg.notify[f]) delete patch[f];
       }
       // 格式先校验再归一化：归一化会把非法值清空，直接看结果只能报「缺少××」
-      const rawCorp = patch.corpId !== undefined ? String(patch.corpId).trim() : '';
+      const sval = (k) => (patch[k] !== undefined ? String(patch[k]).trim() : '');
+      const rawHook = sval('wecomWebhook');
+      if (rawHook && !/^https:\/\/qyapi\.weixin\.qq\.com\//i.test(rawHook)) {
+        return json(res, { ok: false, error: 'webhook 必须是 https://qyapi.weixin.qq.com/ 开头的地址' }, 400);
+      }
+      const rawCorp = sval('corpId');
       if (rawCorp && !NOTIFY_RE.CORP_ID.test(rawCorp)) {
         return json(res, { ok: false, error: '企业 CorpID 格式不对（企业微信后台「我的企业」里那串，通常 ww 开头）' }, 400);
       }
-      const rawTo = patch.toUser !== undefined ? String(patch.toUser).trim() : '';
+      const rawTo = sval('toUser');
       if (rawTo && !NOTIFY_RE.TO_USER.test(rawTo)) {
         return json(res, { ok: false, error: '接收人填写不对：填 @all，或用 | 分隔的成员账号（如 zhangsan|lisi）' }, 400);
+      }
+      for (const [field, label] of [['barkUrl', 'Bark 服务器地址'], ['ntfyUrl', 'ntfy 服务器地址'], ['gotifyUrl', 'Gotify 服务器地址']]) {
+        const v = sval(field);
+        if (v && !normHttpUrl(v)) return json(res, { ok: false, error: `${label}必须是 http(s):// 开头的合法地址` }, 400);
+      }
+      const rawDt = sval('dingtalkWebhook');
+      if (rawDt && !NOTIFY_RE.DINGTALK_HOOK.test(rawDt)) {
+        return json(res, { ok: false, error: '钉钉 Webhook 必须是 https://oapi.dingtalk.com/robot/send? 开头的机器人地址' }, 400);
+      }
+      const rawFs = sval('feishuWebhook');
+      if (rawFs && !NOTIFY_RE.FEISHU_HOOK.test(rawFs)) {
+        return json(res, { ok: false, error: '飞书 Webhook 必须是 https://open.feishu.cn/open-apis/bot/v2/hook/ 开头的机器人地址' }, 400);
+      }
+      const rawNtfyTopic = sval('ntfyTopic');
+      if (rawNtfyTopic && !NOTIFY_RE.NTFY_TOPIC.test(rawNtfyTopic)) {
+        return json(res, { ok: false, error: 'ntfy Topic 只能包含字母、数字、下划线、短横线（1–64 位）' }, 400);
+      }
+      const rawTgToken = sval('telegramToken');
+      if (rawTgToken && !NOTIFY_RE.TELEGRAM_TOKEN.test(rawTgToken)) {
+        return json(res, { ok: false, error: 'Telegram Bot Token 格式不对（形如 123456:ABC…）' }, 400);
+      }
+      const rawTgChat = sval('telegramChatId');
+      if (rawTgChat && !NOTIFY_RE.TELEGRAM_CHAT.test(rawTgChat)) {
+        return json(res, { ok: false, error: 'Telegram Chat ID 格式不对（数字，或以 @ 开头的频道名）' }, 400);
       }
       const prev = gcfg.notify || {};
       const next = normalizeNotify(deepMerge(prev, patch));
       // 只有「真的要用」时才强制完整：关掉通知时允许保留半截配置
       if (next.enabled !== false) {
-        const miss = [];
-        if (next.mode === 'app') {
-          if (!next.corpId) miss.push('企业 CorpID');
-          if (!next.corpSecret) miss.push('应用 Secret');
-          if (!next.agentId) miss.push('应用 AgentId');
-        } else if (!next.wecomWebhook) {
-          miss.push('群机器人 webhook');
-        }
+        const miss = notifyMissing(next);
         if (miss.length) {
           return json(res, { ok: false, error: `还缺：${miss.join('、')}（不想现在配就把「启用通知」关掉）` }, 400);
         }
@@ -796,10 +858,11 @@ const server = http.createServer(async (req, res) => {
       // 只有「接收人/渠道真的变了」才让过期提醒重推一次，让新接收人知道这批积分要到期。
       // 单纯改冷却时间、开关等不该清空任何去重：过期提醒 13 个账号一次就是 13 条刷屏。
       // 更绝不能 notifier.reset() 全清——那连领取/重启/掉线去重也一并抹掉。
-      const audienceChanged = appChanged
-        || (prev.toUser || '') !== (next.toUser || '')
-        || (prev.mode || '') !== (next.mode || '')
-        || (prev.wecomWebhook || '') !== (next.wecomWebhook || '');
+      const channelKeys = ['mode', 'wecomWebhook', 'corpId', 'corpSecret', 'agentId', 'toUser',
+        'barkUrl', 'barkKey', 'serverchanKey', 'pushplusToken', 'ntfyUrl', 'ntfyTopic', 'ntfyToken',
+        'gotifyUrl', 'gotifyToken', 'dingtalkWebhook', 'dingtalkSecret', 'feishuWebhook', 'feishuSecret',
+        'telegramToken', 'telegramChatId'];
+      const audienceChanged = channelKeys.some((k) => String(prev[k] == null ? '' : prev[k]) !== String(next[k] == null ? '' : next[k]));
       if (audienceChanged) notifier.resetByPrefix(':expire:');
       return json(res, { ok: true, notify: notifyStatus() });
     }

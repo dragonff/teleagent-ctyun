@@ -749,7 +749,15 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
         <div class="row"><span>推送方式</span>
           <select id="nt-mode">
             <option value="app">企业微信应用</option>
-            <option value="webhook">群机器人</option>
+            <option value="webhook">企业微信群机器人</option>
+            <option value="bark">Bark（iOS）</option>
+            <option value="serverchan">Server酱（微信）</option>
+            <option value="pushplus">PushPlus（微信）</option>
+            <option value="ntfy">ntfy</option>
+            <option value="gotify">Gotify</option>
+            <option value="dingtalk">钉钉群机器人</option>
+            <option value="feishu">飞书群机器人</option>
+            <option value="telegram">Telegram Bot</option>
           </select>
         </div>
         <div id="nt-app" class="fgrid two">
@@ -760,6 +768,55 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
         </div>
         <div id="nt-hook" style="display:none">
           <input class="inp" id="nt-webhook" aria-label="群机器人 Webhook" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…" autocomplete="off">
+        </div>
+        <div id="nt-bark" style="display:none">
+          <div class="fgrid two">
+            <input class="inp" id="nt-bark-url" aria-label="Bark 服务器地址" placeholder="Bark 服务器地址（默认 https://api.day.app，自建可改）" autocomplete="off">
+            <input class="inp" id="nt-bark-key" type="password" aria-label="Bark 设备 Key" placeholder="Bark 设备 Key" autocomplete="new-password">
+          </div>
+          <div class="sub" style="margin-top:6px">Bark App 首页复制推送地址，末尾那段就是设备 Key；官方免费，也可填自建 Bark 服务地址。</div>
+        </div>
+        <div id="nt-serverchan" style="display:none">
+          <input class="inp" id="nt-serverchan-key" type="password" aria-label="Server酱 SendKey" placeholder="Server酱 SendKey（SCT 开头）" autocomplete="new-password">
+          <div class="sub" style="margin-top:6px">微信扫码登录 sct.ftqq.com 获取 SendKey，消息推送到微信服务号。</div>
+        </div>
+        <div id="nt-pushplus" style="display:none">
+          <input class="inp" id="nt-pushplus-token" type="password" aria-label="PushPlus Token" placeholder="PushPlus Token" autocomplete="new-password">
+          <div class="sub" style="margin-top:6px">微信扫码登录 pushplus.plus 获取 Token。</div>
+        </div>
+        <div id="nt-ntfy" style="display:none">
+          <div class="fgrid two">
+            <input class="inp" id="nt-ntfy-url" aria-label="ntfy 服务器地址" placeholder="ntfy 服务器地址（默认 https://ntfy.sh，自建可改）" autocomplete="off">
+            <input class="inp" id="nt-ntfy-topic" aria-label="ntfy Topic" placeholder="Topic（如 teleagent）" autocomplete="off">
+            <input class="inp" id="nt-ntfy-token" type="password" aria-label="ntfy Access Token" placeholder="Access Token（可选，受保护主题才需要）" autocomplete="new-password" style="grid-column:1/-1">
+          </div>
+        </div>
+        <div id="nt-gotify" style="display:none">
+          <div class="fgrid two">
+            <input class="inp" id="nt-gotify-url" aria-label="Gotify 服务器地址" placeholder="Gotify 服务器地址（如 https://gotify.example.com）" autocomplete="off">
+            <input class="inp" id="nt-gotify-token" type="password" aria-label="Gotify App Token" placeholder="App Token" autocomplete="new-password">
+          </div>
+        </div>
+        <div id="nt-dingtalk" style="display:none">
+          <div class="fgrid two">
+            <input class="inp" id="nt-dingtalk-hook" aria-label="钉钉机器人 Webhook" placeholder="钉钉机器人 Webhook（https://oapi.dingtalk.com/robot/send?access_token=…）" autocomplete="off">
+            <input class="inp" id="nt-dingtalk-secret" type="password" aria-label="钉钉加签 Secret" placeholder="加签 Secret（可选，SE 开头）" autocomplete="new-password">
+          </div>
+          <div class="sub" style="margin-top:6px">钉钉群添加自定义机器人；安全设置选「加签」时把 Secret 填上（选关键词时消息需包含该关键词，建议改用加签）。</div>
+        </div>
+        <div id="nt-feishu" style="display:none">
+          <div class="fgrid two">
+            <input class="inp" id="nt-feishu-hook" aria-label="飞书机器人 Webhook" placeholder="飞书机器人 Webhook（https://open.feishu.cn/open-apis/bot/v2/hook/…）" autocomplete="off">
+            <input class="inp" id="nt-feishu-secret" type="password" aria-label="飞书签名校验 Secret" placeholder="签名校验 Secret（可选）" autocomplete="new-password">
+          </div>
+          <div class="sub" style="margin-top:6px">飞书群添加自定义机器人；开启「签名校验」时填 Secret，未开启签名校验可不填。</div>
+        </div>
+        <div id="nt-telegram" style="display:none">
+          <div class="fgrid two">
+            <input class="inp" id="nt-telegram-token" type="password" aria-label="Telegram Bot Token" placeholder="Bot Token（123456:ABC…）" autocomplete="new-password">
+            <input class="inp" id="nt-telegram-chat" aria-label="Telegram Chat ID" placeholder="Chat ID（数字或 @频道名）" autocomplete="off">
+          </div>
+          <div class="sub" style="margin-top:6px">@BotFather 创建机器人拿 Token；给机器人发条消息后，用 getUpdates 里的 chat.id 作为 Chat ID。</div>
         </div>
         <label class="sw nt-main">
           <input type="checkbox" id="nt-enabled"><span class="sw-track" aria-hidden="true"></span><span>启用通知（掉线 / 重启等事件推送）</span>
@@ -781,7 +838,7 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
           <button class="btn primary" id="nt-save">保存通知</button>
           <button class="btn" id="nt-test">发测试消息</button>
         </div>
-        <div class="sub" style="margin-top:7px">应用推送的三项在企微后台「应用管理 → 自建应用」里取；Secret 只显示一次，服务器出口 IP 需加进应用的「可信 IP」。</div>
+        <div class="sub" style="margin-top:7px">企业微信应用的三项在企微后台「应用管理 → 自建应用」里取；Secret 只显示一次，服务器出口 IP 需加进应用的「可信 IP」。其余渠道为单选，填好对应的一栏即可。</div>
       </div>
     </div>
 
@@ -2025,9 +2082,42 @@ async function saveNotify() {
     // 输入框不回显 Secret：留空表示「沿用已保存的值」，只有真的输入了新值才提交
     const sec = $('nt-secret').value.trim();
     if (sec) p.corpSecret = sec;
-  } else {
+  } else if (mode === 'webhook') {
     const hook = $('nt-webhook').value.trim();
     if (hook) p.wecomWebhook = hook;
+  } else if (mode === 'bark') {
+    p.barkUrl = $('nt-bark-url').value.trim();
+    const k = $('nt-bark-key').value.trim();
+    if (k) p.barkKey = k;
+  } else if (mode === 'serverchan') {
+    const k = $('nt-serverchan-key').value.trim();
+    if (k) p.serverchanKey = k;
+  } else if (mode === 'pushplus') {
+    const k = $('nt-pushplus-token').value.trim();
+    if (k) p.pushplusToken = k;
+  } else if (mode === 'ntfy') {
+    p.ntfyUrl = $('nt-ntfy-url').value.trim();
+    p.ntfyTopic = $('nt-ntfy-topic').value.trim();
+    const k = $('nt-ntfy-token').value.trim();
+    if (k) p.ntfyToken = k;
+  } else if (mode === 'gotify') {
+    p.gotifyUrl = $('nt-gotify-url').value.trim();
+    const k = $('nt-gotify-token').value.trim();
+    if (k) p.gotifyToken = k;
+  } else if (mode === 'dingtalk') {
+    const h = $('nt-dingtalk-hook').value.trim();
+    if (h) p.dingtalkWebhook = h;
+    const s = $('nt-dingtalk-secret').value.trim();
+    if (s) p.dingtalkSecret = s;
+  } else if (mode === 'feishu') {
+    const h = $('nt-feishu-hook').value.trim();
+    if (h) p.feishuWebhook = h;
+    const s = $('nt-feishu-secret').value.trim();
+    if (s) p.feishuSecret = s;
+  } else if (mode === 'telegram') {
+    const k = $('nt-telegram-token').value.trim();
+    if (k) p.telegramToken = k;
+    p.telegramChatId = $('nt-telegram-chat').value.trim();
   }
   const r = await post('/api/notify', p);
   if (!r.ok) return toast(r.error || '保存失败', false);
@@ -2054,12 +2144,38 @@ $('nt-test').onclick = () => withBusy($('nt-test'), async () => {
 });
 $('nt-mode').onchange = ntMode;
 
+const NT_PANELS = {
+  app: 'nt-app', webhook: 'nt-hook', bark: 'nt-bark', serverchan: 'nt-serverchan',
+  pushplus: 'nt-pushplus', ntfy: 'nt-ntfy', gotify: 'nt-gotify', dingtalk: 'nt-dingtalk',
+  feishu: 'nt-feishu', telegram: 'nt-telegram',
+};
+const NT_LABEL = {
+  app: '应用推送', webhook: '企微机器人', bark: 'Bark', serverchan: 'Server酱', pushplus: 'PushPlus',
+  ntfy: 'ntfy', gotify: 'Gotify', dingtalk: '钉钉机器人', feishu: '飞书机器人', telegram: 'Telegram',
+};
 function ntMode() {
-  const app = $('nt-mode').value === 'app';
-  $('nt-app').style.display = app ? '' : 'none';
-  $('nt-hook').style.display = app ? 'none' : '';
+  const cur = $('nt-mode').value;
+  Object.keys(NT_PANELS).forEach((m) => {
+    const el = $(NT_PANELS[m]);
+    if (el) el.style.display = m === cur ? '' : 'none';
+  });
 }
-// 用服务端返回的状态回填；Secret / webhook 只显示「是否已保存」，绝不下发明文
+function notifyReady(n) {
+  switch (n.mode) {
+    case 'app': return !!(n.corpId && n.agentId && n.has_secret);
+    case 'webhook': return !!n.has_webhook;
+    case 'bark': return !!n.has_bark_key;
+    case 'serverchan': return !!n.has_serverchan_key;
+    case 'pushplus': return !!n.has_pushplus_token;
+    case 'ntfy': return !!n.ntfyTopic;
+    case 'gotify': return !!(n.gotifyUrl && n.has_gotify_token);
+    case 'dingtalk': return !!n.has_dingtalk;
+    case 'feishu': return !!n.has_feishu;
+    case 'telegram': return !!(n.has_telegram_token && n.telegramChatId);
+    default: return false;
+  }
+}
+// 用服务端返回的状态回填；密钥 / 带 token 的 webhook 只显示「是否已保存」，绝不下发明文
 function fillNotify(n) {
   if (!n) return;
   NT = n;
@@ -2073,6 +2189,27 @@ function fillNotify(n) {
   $('nt-webhook').placeholder = n.has_webhook
     ? '已保存，留空=不修改'
     : 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…';
+  const setSec = (id, has, ph) => {
+    const el = $(id);
+    if (!el) return;
+    el.value = '';
+    el.placeholder = has ? '已保存，留空=不修改' : ph;
+  };
+  $('nt-bark-url').value = n.barkUrl || '';
+  setSec('nt-bark-key', n.has_bark_key, 'Bark 设备 Key');
+  setSec('nt-serverchan-key', n.has_serverchan_key, 'Server酱 SendKey（SCT 开头）');
+  setSec('nt-pushplus-token', n.has_pushplus_token, 'PushPlus Token');
+  $('nt-ntfy-url').value = n.ntfyUrl || '';
+  $('nt-ntfy-topic').value = n.ntfyTopic || '';
+  setSec('nt-ntfy-token', n.has_ntfy_token, 'Access Token（可选，受保护主题才需要）');
+  $('nt-gotify-url').value = n.gotifyUrl || '';
+  setSec('nt-gotify-token', n.has_gotify_token, 'App Token');
+  setSec('nt-dingtalk-hook', n.has_dingtalk, '钉钉机器人 Webhook（https://oapi.dingtalk.com/robot/send?access_token=…）');
+  setSec('nt-dingtalk-secret', n.has_dingtalk_secret, '加签 Secret（可选，SE 开头）');
+  setSec('nt-feishu-hook', n.has_feishu, '飞书机器人 Webhook（https://open.feishu.cn/open-apis/bot/v2/hook/…）');
+  setSec('nt-feishu-secret', n.has_feishu_secret, '签名校验 Secret（可选）');
+  setSec('nt-telegram-token', n.has_telegram_token, 'Bot Token（123456:ABC…）');
+  $('nt-telegram-chat').value = n.telegramChatId || '';
   $('nt-enabled').checked = !!n.enabled;
   $('nt-cd').value = n.cooldownMin || 30;
   // 老配置没有 events 节 ⇒ 三项都按开启回填，与后端归一化口径一致
@@ -2081,10 +2218,9 @@ function fillNotify(n) {
   $('nt-ev-claim').checked = ev.claim !== false;
   $('nt-ev-fail').checked = ev.claimFail !== false;
   ntMode();
-  const ready = n.mode === 'app' ? !!(n.corpId && n.agentId && n.has_secret) : !!n.has_webhook;
   const pill = $('nt-pill');
-  if (!ready) { pill.className = 'pill p-off'; pill.textContent = '未配置'; }
-  else if (n.enabled) { pill.className = 'pill p-ok'; pill.textContent = n.mode === 'app' ? '应用推送' : '群机器人'; }
+  if (!notifyReady(n)) { pill.className = 'pill p-off'; pill.textContent = '未配置'; }
+  else if (n.enabled) { pill.className = 'pill p-ok'; pill.textContent = NT_LABEL[n.mode] || '已配置'; }
   else { pill.className = 'pill p-warn'; pill.textContent = '已关闭'; }
   setNeedDot();
 }

@@ -13,7 +13,7 @@ TeleAgent 云电脑的 **实例保活 + 一键打开 + 每日积分 + 电源管�
 - **电源管理**：重启、重置（二次确认 + 输入 `RESET`）、取消排队、定时重启计划、平台服务状态。
 - **登录与续期**：页面内手机号 + 密码登录（自动过滑块），JWT 落盘，到期或 401 自动重登。
 - **双主题**：默认暗紫（紫夜），顶栏一键切绿白（白卡 + 翠绿强调），选择记在本机 localStorage。
-- **运维可视化**：CPU / 内存 / 磁盘、带账号归属的活动日志、企业微信通知（自建应用或群机器人）；「概览」只看账号在跑什么，「设置」放凭据、面板密码、通知、部署机状态。
+- **运维可视化**：CPU / 内存 / 磁盘、带账号归属的活动日志、多渠道通知（企业微信应用 / 群机器人、Bark、Server酱、PushPlus、ntfy、Gotify、钉钉、飞书、Telegram）；「概览」只看账号在跑什么，「设置」放凭据、面板密码、通知、部署机状态。
 - **零配置启动**：compose 不写任何密码，首次打开 `/setup` 自设管理员密码，之后随时可改。
 
 ## 快速开始（Docker）
@@ -138,20 +138,38 @@ node server.js        # http://127.0.0.1:8590，首次访问跳 /setup
 | `points.expire_notify` | 有积分要过期时推送（同批到期日只推一次） | `true` |
 | `power.restart_plan` | 定时重启（`daily`/`weekly` + 时间 + 星期） | 关闭 |
 | `notify.enabled` | 通知总开关 | `false` |
-| `notify.mode` | `app`（企业微信自建应用）/ `webhook`（群机器人） | `webhook` |
+| `notify.mode` | 推送方式：`app`（企微应用）/ `webhook`（企微群机器人）/ `bark` / `serverchan` / `pushplus` / `ntfy` / `gotify` / `dingtalk` / `feishu` / `telegram` | `webhook` |
 | `notify.cooldownMin` | 同一事件最短推送间隔（分钟，1~1440）。事件自身必要间隔更长时以更长的为准（过期提醒 20 小时）；「已拉起」不冷却 | `30` |
 | `notify.corpId` / `corpSecret` / `agentId` / `toUser` | 应用模式四件套；`toUser` 为 `@all` 或 `a\|b` | 空 / 空 / `0` / `@all` |
-| `notify.wecomWebhook` | 群机器人 webhook | 空 |
+| `notify.wecomWebhook` | 企微群机器人 webhook | 空 |
+| `notify.barkUrl` / `barkKey` | Bark 服务器地址（可空，默认官方）/ 设备 Key | 空 / 空 |
+| `notify.serverchanKey` | Server酱 SendKey（SCT 开头） | 空 |
+| `notify.pushplusToken` | PushPlus Token | 空 |
+| `notify.ntfyUrl` / `ntfyTopic` / `ntfyToken` | ntfy 服务器（默认官方）/ Topic / Access Token（可选） | 空 / 空 / 空 |
+| `notify.gotifyUrl` / `gotifyToken` | Gotify 服务器地址 / App Token | 空 / 空 |
+| `notify.dingtalkWebhook` / `dingtalkSecret` | 钉钉机器人 Webhook / 加签 Secret（可选） | 空 / 空 |
+| `notify.feishuWebhook` / `feishuSecret` | 飞书机器人 Webhook / 签名 Secret（可选） | 空 / 空 |
+| `notify.telegramToken` / `telegramChatId` | Telegram Bot Token / Chat ID（数字或 `@频道`） | 空 / 空 |
 | `notify.events` | 三个积分事件开关（`expire` / `claim` / `claimFail`），只控制推送 | 全开 |
 
 > `keepalive.mode` 已删除：保活只有「换票 + refresh/heartbeat」一种机制，旧配置里的该字段会在下次保存时被清掉。
 
-## 通知推送（企业微信）
+## 通知推送（多渠道，单选）
 
 | 方式 | 要填 | 说明 |
 |---|---|---|
 | 企业微信应用（推荐） | CorpID、应用 Secret、AgentId、接收人 | 可发指定成员，不用建群 |
-| 群机器人 | webhook 地址 | 只能发到一个群，配置最少 |
+| 企业微信群机器人 | webhook 地址 | 只能发到一个群，配置最少 |
+| Bark（iOS） | 设备 Key；服务器地址可空（默认 `https://api.day.app`，支持自建） | 免费，推送到 iPhone |
+| Server酱 | SendKey（SCT 开头） | 微信服务号推送 |
+| PushPlus | Token | 微信推送，支持公众号消息 |
+| ntfy | 服务器地址可空（默认 `https://ntfy.sh`，支持自建）、Topic、可选 Token | 轻量开源推送，可自建 |
+| Gotify | 服务器地址（必填，自建）、App Token | 自建推送服务 |
+| 钉钉群机器人 | Webhook（`oapi.dingtalk.com`）、可选加签 Secret | 支持加签校验 |
+| 飞书群机器人 | Webhook（`open.feishu.cn`）、可选签名 Secret | 支持签名校验 |
+| Telegram Bot | Bot Token、Chat ID（数字或 `@频道`） | 需能访问 `api.telegram.org` |
+
+除企业微信外的渠道均只接受官方域名或显式填写的 http(s) 自建地址；密钥字段保存后永不回显，留空即保持原值。同一时间只启用一种推送方式。
 
 取数位置：CorpID 在「我的企业 → 企业信息」底部；AgentId / Secret 在「应用管理 → 自建应用」，Secret 只显示一次；部署机出口 IP 要加进该应用的「企业可信 IP」。
 
@@ -192,6 +210,7 @@ token 缓存 7200 秒（提前 5 分钟刷新），失效自动重试一次；�
 
 | 版本 | 要点 |
 |---|---|
+| v2.2.60 | 通知推送新增 Bark、Server酱、PushPlus、ntfy、Gotify、钉钉、飞书、Telegram 8 类渠道；新增 25 例回归测试，测试 314 → 339 |
 | v2.2.59 | 面板新增绿白主题：顶栏胶囊按钮在暗紫 / 绿白间切换，白玻璃卡 + 翠绿强调 + 浅绿壁纸水印，选择持久化 localStorage；新增 4 例回归测试，测试 310 → 314 |
 | v2.2.58 | 保活通知 A 方案：瞬时 `http-403` / `10012` / 拉起超时首轮只记日志，约 3 分钟后下一轮仍失败才推通知；成功轮换票撤销待确认标记，非瞬时错误仍首轮即报；测试 310 |
 | v2.2.57 | dnsfix 覆盖企业微信通知域名：`qyapi.weixin.qq.com` / `www.teleai.com.cn` 强制 IPv4，修复 AAAA SERVFAIL 导致的 `EAI_AGAIN`；测试 304 |
@@ -222,7 +241,7 @@ lib/runtime.js       账号运行时装配（一账号一套 auth/api/keepalive/
 lib/keepalive.js     保活循环、换票、自愈、平台电源接口
 lib/scheduler.js     每日领取调度        lib/power.js       定时重启计划
 lib/login.js         平台登录（RSA + 滑块） lib/panelauth.js   面板鉴权与口令哈希
-lib/log.js           日志（环形 + 按天落盘） lib/notify.js      企微推送
+lib/log.js           日志（环形 + 按天落盘） lib/notify.js      多渠道推送
 lib/settings.js      配置归一化（间隔/时间/唯一的校验入口）
 lib/accounts.js      账号注册表          lib/store.js       原子写文件
 public/              index.html / login.html / setup.html
