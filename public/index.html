@@ -1171,10 +1171,17 @@ function setNeedDot() {
   const noPanel = !!(S && S.panel && !S.panel.enabled);
   // 全新安装时 normalizeNotify 会把 enabled 默认成 true，但用户从没配置过通知，
   // 不能因此就给「设置」Tab 亮黄点。只有真的填过参数才算「该配没配」。
-  const ntConfigured = !!(NT && (NT.has_webhook || NT.corpId || NT.has_secret));
-  const ntBroken = !!(NT && NT.enabled && ntConfigured && !(NT.mode === 'app'
-    ? (NT.corpId && NT.agentId && NT.has_secret)
-    : NT.has_webhook));
+  // 多渠道：切换渠道不会清空旧渠道字段，所以「填过」要按所有渠道任一字段算，
+  // 「是否完整」只看当前 mode（notifyReady），不能拿企微字段判断新渠道。
+  const ntConfigured = !!(NT && (NT.has_webhook || NT.corpId || NT.has_secret
+    || NT.has_bark_key || NT.barkUrl
+    || NT.has_serverchan_key || NT.has_pushplus_token
+    || NT.ntfyTopic || NT.ntfyUrl || NT.has_ntfy_token
+    || NT.gotifyUrl || NT.has_gotify_token
+    || NT.has_dingtalk || NT.has_dingtalk_secret
+    || NT.has_feishu || NT.has_feishu_secret
+    || NT.has_telegram_token || NT.telegramChatId));
+  const ntBroken = !!(NT && NT.enabled && ntConfigured && !notifyReady(NT));
   const tips = [needLogin ? '当前账号未登录' : '', noPanel ? '面板未设密码' : '', ntBroken ? '通知配置不完整' : ''].filter(Boolean);
   d.hidden = !tips.length;
   // 状态恢复正常后要清掉旧提示，否则悬浮 Tab 仍显示「当前账号未登录」

@@ -947,3 +947,45 @@ test('通知设置：多渠道密钥只回填占位提示、留空保存不覆�
   assert.equal(patches[0].telegramChatId, '12345');
   dom.window.close();
 });
+
+// 多渠道通知后设置页黄点回归：切到新渠道时旧企微字段仍留在配置里，
+// 不能拿旧字段判断新渠道完整性；残缺的新渠道配置必须提示。
+test('设置黄点：新渠道配好不因旧企微字段残留误报，残缺时才提示', async () => {
+  // 场景1：曾配过企微应用（corpId/has_secret 保留），现已切到 Telegram 且完整配置
+  let dom = await boot({
+    notify: {
+      mode: 'telegram', enabled: true, has_telegram_token: true, telegramChatId: '12345',
+      corpId: 'wwabcdef', has_secret: true, has_webhook: false,
+      events: { expire: true, claim: true, claimFail: true },
+    },
+  });
+  let doc = dom.window.document;
+  await wait(120);
+  assert.equal(doc.getElementById('set-dot').hidden, true, 'Telegram 已配好，不应亮黄点');
+  dom.window.close();
+
+  // 场景2：Bark 启用但缺 Key，且旧企微 webhook 字段仍残留（残缺），必须亮黄点
+  dom = await boot({
+    notify: {
+      mode: 'bark', enabled: true, has_bark_key: false, has_webhook: true,
+      corpId: '', has_secret: false, events: { expire: true, claim: true, claimFail: true },
+    },
+  });
+  doc = dom.window.document;
+  await wait(120);
+  assert.equal(doc.getElementById('set-dot').hidden, false, 'Bark 缺 Key 应亮黄点');
+  assert.match(doc.getElementById('tab-set').title, /通知配置不完整/);
+  dom.window.close();
+
+  // 场景3：Bark 配好 → 不提示
+  dom = await boot({
+    notify: {
+      mode: 'bark', enabled: true, has_bark_key: true, has_webhook: false,
+      corpId: '', has_secret: false, events: { expire: true, claim: true, claimFail: true },
+    },
+  });
+  doc = dom.window.document;
+  await wait(120);
+  assert.equal(doc.getElementById('set-dot').hidden, true, 'Bark 已配好，不应亮黄点');
+  dom.window.close();
+});
