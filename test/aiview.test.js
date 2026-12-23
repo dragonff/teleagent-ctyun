@@ -148,3 +148,27 @@ test('AiView：导航/刷新加载中(frame.loading)不吐帧，避免 about:bla
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AiView：加载门闸兜底超时自动放行，避免 load 事件不来时永远黑屏', async () => {
+  const { av, dir } = mk();
+  try {
+    const buf = Buffer.from('fake-jpeg');
+    const sess = { acctId: 'aaa', frame: buf, seq: 3, vw: 1280, vh: 860, loading: false, loadTimer: null };
+    AiView.armLoadGate(sess, 30);
+    assert.equal(sess.loading, true);
+    av.session = sess;
+    assert.deepEqual(av.frame('aaa', 0), { same: true, seq: 3 });
+    await new Promise((r) => setTimeout(r, 70));
+    assert.equal(sess.loading, false, '超时后应放行');
+    assert.equal(av.frame('aaa', 0).buf, buf);
+    // 正常路径：load 到达清闸并取消兜底定时器
+    AiView.armLoadGate(sess, 5000);
+    AiView.clearLoadGate(sess);
+    assert.equal(sess.loading, false);
+    assert.equal(sess.loadTimer, null);
+    av.session = null;
+    av.dispose();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
