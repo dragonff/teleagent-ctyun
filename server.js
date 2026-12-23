@@ -664,7 +664,9 @@ const server = http.createServer(async (req, res) => {
       const rt = needAcct(url, res);
       if (!rt) return;
       try {
-        const st = await aiView.start(rt.id, rt.auth.jwt);
+        // scale=2：2 倍像素密度渲染（高分屏/大窗口更清晰），缺省 1 倍省资源
+        const scale = parseInt(url.searchParams.get('scale'), 10) === 2 ? 2 : 1;
+        const st = await aiView.start(rt.id, rt.auth.jwt, { scale });
         json(res, { ok: true, ...st });
       } catch (e) {
         log.error('AiView', `启动失败（${rt.id}）：${e.message}`);

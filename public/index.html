@@ -1266,6 +1266,17 @@ function aiEnter() {
   if (tag) tag.textContent = (S && S.account && S.account.name) ? S.account.name : '';
   aiConnect();
 }
+// 画面清晰度：显示区的物理像素（CSS 宽 × devicePixelRatio）超过 1280 宽时，
+// 让服务端按 2 倍像素密度渲染（2560×1720），否则 1 倍省资源
+function aiScale() {
+  try {
+    const img = $('ai-shot');
+    const rect = img ? img.getBoundingClientRect() : null;
+    const w = rect && rect.width > 0 ? rect.width : 1280;
+    const dpr = Math.min(2, Number(window.devicePixelRatio) || 1);
+    return w * dpr >= 1280 * 1.05 ? 2 : 1;
+  } catch (e) { return 1; }
+}
 async function aiConnect() {
   if (AI.busy) return;
   AI.busy = true;
@@ -1279,7 +1290,7 @@ async function aiConnect() {
   aiButtons();
   try {
     // 启动含「等调试端口 + 打开页面」，服务端最坏可到 30 秒级：单独放宽到 45 秒（其它写操作仍 15 秒）
-    const r = await post('/api/aiview/start', undefined, 45000);
+    const r = await post('/api/aiview/start?scale=' + aiScale(), undefined, 45000);
     if (gen !== AI.gen) {
       // 启动期间切了账号或离开页签：结果作废；若服务端已起会话，按旧账号定向停掉，别留孤儿进程
       if (r && r.ok) {

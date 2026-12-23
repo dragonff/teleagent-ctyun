@@ -15,8 +15,27 @@ const AiView = require('../lib/aiview');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// 从 JPEG 的 SOF 段读出图像宽高（校验 1 倍/2 倍渲染输出尺寸）
+function jpegSize(buf) {
+  if (!buf || buf.length < 4 || buf[0] !== 0xFF || buf[1] !== 0xD8) return null;
+  let i = 2;
+  while (i + 9 < buf.length) {
+    if (buf[i] !== 0xFF) { i++; continue; }
+    const m = buf[i + 1];
+    if (m >= 0xC0 && m <= 0xC3) return { w: buf.readUInt16BE(i + 7), h: buf.readUInt16BE(i + 5) };
+    if (m === 0xD8 || m === 0x01 || (m >= 0xD0 && m <= 0xD7)) { i += 2; continue; }
+    if (m === 0xD9 || m === 0xDA) break;
+    const len = buf.readUInt16BE(i + 2);
+    if (len < 2) break;
+    i += 2 + len;
+  }
+  return null;
+}
+
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-aiview-smoke-'));
+  // mkdtemp 默认 0700 root：Chromium 降权到 nobody 后需要能进入这个目录
+  try { fs.chmodSync(dir, 0o755); } catch (e) { /* ignore */ }
   const logs = [];
   const log = {
     info: (s, m) => logs.push(`[info ${s}] ${m}`),
@@ -27,7 +46,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let code = 1;
   try {
     const jwt = process.env.TA_SMOKE_JWT || 'SMOKE.FAKE.TOKEN';
-    const st = await av.start('smoke', jwt);
+    const scale = Number(process.env.TA_SMOKE_SCALE) === 2 ? 2 : 1;
+    const st = await av.start('smoke', jwt, { scale });
     if (!st || !st.running) throw new Error('start 未返回 running:true');
 
     let frame = null;
@@ -38,6 +58,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await sleep(300);
     }
     if (!frame || !frame.buf.length) throw new Error('30 秒内没有拿到任何一帧画面');
+    const dim = jpegSize(frame.buf);
+    if (!dim) throw new Error('首帧不是合法 JPEG');
+    if (dim.w !== 1280 * scale || dim.h !== 860 * scale) {
+      throw new Error(`帧尺寸 ${dim.w}x${dim.h} 与期望 ${1280 * scale}x${860 * scale} 不符（scale=${scale}）`);
+    }
 
     const acts = [
       { t: 'click', x: 120, y: 120 },
@@ -65,7 +90,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     if (!f2 || !f2.buf) throw new Error('reload 之后没有新帧');
 
     console.log(JSON.stringify({
-      ok: true, acct: st.acct, frameBytes: frame.buf.length, frameSeq: frame.seq,
+      ok: true, acct: st.acct, scale, jpeg: dim, frameBytes: frame.buf.length, frameSeq: frame.seq,
       vw: frame.vw, vh: frame.vh, afterReloadSeq: f2.seq, afterReloadBytes: f2.buf.length,
     }));
     code = 0;
