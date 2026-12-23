@@ -1258,6 +1258,24 @@ function aiPoint(clientX, clientY) {
   const y = (clientY - rect.top) / h * AI.vh;
   return { x: Math.round(Math.max(0, Math.min(AI.vw - 1, x))), y: Math.round(Math.max(0, Math.min(AI.vh - 1, y))) };
 }
+// 纯白空帧判定：导航/刷新瞬间 Chromium 会出 about:blank 全白帧，直接显示出来就是闪屏。
+// 抽样画到 24×16 小画布统计近白像素，几乎全白就丢弃（保持遮罩或上一帧）。
+function aiBlankFrame(im) {
+  try {
+    const W = 24, H = 16;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext && c.getContext('2d', { willReadFrequently: true });
+    if (!g || !g.getImageData) return false;
+    g.drawImage(im, 0, 0, W, H);
+    const d = g.getImageData(0, 0, W, H).data;
+    let white = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i] >= 246 && d[i + 1] >= 246 && d[i + 2] >= 246) white++;
+    }
+    return white >= W * H - 1;
+  } catch (e) { return false; }
+}
 function aiSendRaw(action) {
   return fetch(withAcct('/api/aiview/input'), {
     method: 'POST', headers: { 'content-type': 'application/json' },
@@ -1452,12 +1470,17 @@ function aiPoll() {
           });
           await ready;
           if (!alive()) { try { URL.revokeObjectURL(objUrl); } catch (e) {} return; }
-          const old = AI.url;
-          AI.url = objUrl;
-          const img = $('ai-shot');
-          if (img) img.src = objUrl;
-          if (old) setTimeout(() => { try { URL.revokeObjectURL(old); } catch (e) {} }, 1500);
-          aiMask(false);
+          if (aiBlankFrame(pre)) {
+            // 纯白空帧：不换画面（打开时继续盖着遮罩，刷新时保持旧画面）
+            try { URL.revokeObjectURL(objUrl); } catch (e) {}
+          } else {
+            const old = AI.url;
+            AI.url = objUrl;
+            const img = $('ai-shot');
+            if (img) img.src = objUrl;
+            if (old) setTimeout(() => { try { URL.revokeObjectURL(old); } catch (e) {} }, 1500);
+            aiMask(false);
+          }
         }
         const gap = AI.kick ? 20 : 40;
         AI.kick = false;

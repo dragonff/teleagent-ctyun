@@ -47,6 +47,8 @@ async function boot(opts = {}) {
       // 页面里 setInterval 每 3 秒 poll、每 5 秒拉日志：测试中直接停掉，
       // 否则定时器会让测试进程一直不退出（跑到超时被杀）。轮询时机由测试手动调 poll() 控制。
       win.setInterval = () => 0;
+      // jsdom 未实现 canvas：统一返回 null（aiBlankFrame 会安全跳过），避免刷 not-implemented 噪音
+      try { win.HTMLCanvasElement.prototype.getContext = () => null; } catch (e) {}
       win.fetch = async (url, opt) => {
         const u = String(url);
         if (u.includes('/api/status')) {

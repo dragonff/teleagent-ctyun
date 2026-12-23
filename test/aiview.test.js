@@ -153,7 +153,7 @@ test('AiView：加载门闸兜底超时自动放行，避免 load 事件不来�
   const { av, dir } = mk();
   try {
     const buf = Buffer.from('fake-jpeg');
-    const sess = { acctId: 'aaa', frame: buf, seq: 3, vw: 1280, vh: 860, loading: false, loadTimer: null };
+    const sess = { acctId: 'aaa', frame: buf, seq: 3, vw: 1280, vh: 860, loading: false, loadTimer: null, alive: true };
     AiView.armLoadGate(sess, 30);
     assert.equal(sess.loading, true);
     av.session = sess;
@@ -161,11 +161,28 @@ test('AiView：加载门闸兜底超时自动放行，避免 load 事件不来�
     await new Promise((r) => setTimeout(r, 70));
     assert.equal(sess.loading, false, '超时后应放行');
     assert.equal(av.frame('aaa', 0).buf, buf);
-    // 正常路径：load 到达清闸并取消兜底定时器
+    // load 到达后先静置一小段，再确认页面已有正文才放行（避免放行到白屏/空壳帧）
+    let textReady = false;
+    const fakeCdp = { send: async (m) => ({ result: { value: m === 'Runtime.evaluate' ? textReady : null } }) };
+    AiView.armLoadGate(sess, 5000);
+    AiView.settleLoadGate(sess, fakeCdp, 30, 5);
+    assert.equal(sess.loading, true, '静置期间仍不放行');
+    assert.deepEqual(av.frame('aaa', 0), { same: true, seq: 3 });
+    await new Promise((r) => setTimeout(r, 70));
+    assert.equal(sess.loading, true, '页面还没有正文时继续拦');
+    textReady = true;
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(sess.loading, true, '正文进了 DOM 但还没画出新帧时继续拦');
+    sess.seq++; // 模拟渲染后的新帧到达
+    await new Promise((r) => setTimeout(r, 70));
+    assert.equal(sess.loading, false, '新帧到达后放行');
+    assert.equal(av.frame('aaa', 0).buf, buf);
+    // 直接清闸（stop/dispose）：取消全部定时器
     AiView.armLoadGate(sess, 5000);
     AiView.clearLoadGate(sess);
     assert.equal(sess.loading, false);
     assert.equal(sess.loadTimer, null);
+    assert.equal(sess.settleTimer, null);
     av.session = null;
     av.dispose();
   } finally {
