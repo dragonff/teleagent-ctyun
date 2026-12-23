@@ -165,17 +165,19 @@ test('AiView：加载门闸兜底超时自动放行，避免 load 事件不来�
     let textReady = false;
     const fakeCdp = { send: async (m) => ({ result: { value: m === 'Runtime.evaluate' ? textReady : null } }) };
     AiView.armLoadGate(sess, 5000);
-    AiView.settleLoadGate(sess, fakeCdp, 30, 5);
+    // 静置 150ms、兜底 2s：既不放骨架屏，也不至于页面有动画时永远黑屏
+    AiView.settleLoadGate(sess, fakeCdp, 20, 150, 2000);
+    await new Promise((r) => setTimeout(r, 50));
     assert.equal(sess.loading, true, '静置期间仍不放行');
     assert.deepEqual(av.frame('aaa', 0), { same: true, seq: 3 });
-    await new Promise((r) => setTimeout(r, 70));
-    assert.equal(sess.loading, true, '页面还没有正文时继续拦');
     textReady = true;
-    await new Promise((r) => setTimeout(r, 120));
-    assert.equal(sess.loading, true, '正文进了 DOM 但还没画出新帧时继续拦');
-    sess.seq++; // 模拟渲染后的新帧到达
-    await new Promise((r) => setTimeout(r, 70));
-    assert.equal(sess.loading, false, '新帧到达后放行');
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(sess.loading, true, '正文刚进 DOM、画面还在水合，继续拦');
+    sess.seq++; sess.lastFrameAt = Date.now(); // 模拟水合中的新帧（卡片/弹窗还在往外跳）
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(sess.loading, true, '画面还在出帧（骨架屏→内容）时继续拦，别把中间态放给用户');
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(sess.loading, false, '画面连续静置后放行');
     assert.equal(av.frame('aaa', 0).buf, buf);
     // 直接清闸（stop/dispose）：取消全部定时器
     AiView.armLoadGate(sess, 5000);
@@ -183,6 +185,31 @@ test('AiView：加载门闸兜底超时自动放行，避免 load 事件不来�
     assert.equal(sess.loading, false);
     assert.equal(sess.loadTimer, null);
     assert.equal(sess.settleTimer, null);
+    av.session = null;
+    av.dispose();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('AiView：页面持续出帧（动画/轮询）时门闸按兜底时长放行，不会永远黑屏', async () => {
+  const { av, dir } = mk();
+  try {
+    const buf = Buffer.from('fake-jpeg');
+    const sess = {
+      acctId: 'aaa', frame: buf, seq: 1, vw: 1280, vh: 860,
+      loading: true, alive: true, loadTimer: null, settleTimer: null, lastFrameAt: Date.now(),
+    };
+    av.session = sess;
+    const cdp = { send: async () => ({ result: { value: true } }) };
+    AiView.settleLoadGate(sess, cdp, 10, 5000, 150); // 静置要求 5s，兜底 150ms
+    const timer = setInterval(() => { sess.seq++; sess.lastFrameAt = Date.now(); }, 30);
+    try {
+      await new Promise((r) => setTimeout(r, 80));
+      assert.equal(sess.loading, true, '兜底时长没到前仍在拦');
+      await new Promise((r) => setTimeout(r, 240));
+      assert.equal(sess.loading, false, '超过兜底时长后放行');
+    } finally { clearInterval(timer); }
     av.session = null;
     av.dispose();
   } finally {

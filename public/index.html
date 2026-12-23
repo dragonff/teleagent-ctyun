@@ -552,7 +552,7 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
 .aibox .aichips .chip{padding:4px 9px;font-size:11px}
 .aibox .aiview{position:relative;width:100%;max-width:min(100%,calc((100vh - 270px) * 1280 / 860));margin:8px auto 10px;
   aspect-ratio:1280/860;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#0b0b12;outline:none}
-.aibox .aiview img{display:block;width:100%;height:100%;object-fit:contain;cursor:default;user-select:none;-webkit-user-drag:none;background:#0b0b12}
+.aibox .aiview canvas{display:block;width:100%;height:100%;cursor:default;user-select:none;-webkit-user-drag:none;background:#0b0b12}
 .aibox .aiview textarea{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none;pointer-events:none}
 .aibox .aimask{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;
   font-size:13px;color:#e6e1f5;background:rgba(9,7,18,.58);backdrop-filter:blur(2px)}
@@ -943,7 +943,7 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
     <div class="sub" id="ai-msg">打开官方 AI 页面（agent.teleai.com.cn/teleagent）。每个账号用独立浏览器资料，互不串号；只在打开时占用资源，闲置约 5 分钟自动关闭。点下方账号标签会<b>自动关闭本弹窗并切换账号</b>。</div>
     <div class="aichips" id="ai-chips" role="tablist" aria-label="切换账号（点击其它账号会自动关闭弹窗并切换）"></div>
     <div class="aiview" id="ai-wrap">
-      <img id="ai-shot" alt="AI 页面实时画面" draggable="false" decoding="async">
+      <canvas id="ai-shot" width="1280" height="860" role="img" aria-label="AI 页面实时画面"></canvas>
       <textarea id="ai-ime" aria-label="页面文字输入" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
       <div class="aimask" id="ai-mask"><span id="ai-mask-txt">正在打开 AI 页面…</span></div>
     </div>
@@ -1228,7 +1228,7 @@ $('acct-manage').onclick = () => { renderAcctManage(); openModal($('acct-modal')
 const AI = {
   running: false, busy: false, gen: 0, seq: 0, timer: 0, url: '', vw: 1280, vh: 860,
   wheel: null, wheelTimer: 0, fail: 0,
-  q: [], qBusy: false, kick: false,
+  q: [], qBusy: false, kick: false, checkBlank: false,
 };
 function aiSetPill(cls, txt) {
   const p = $('ai-pill');
@@ -1260,12 +1260,15 @@ function aiPoint(clientX, clientY) {
 }
 // 纯白空帧判定：导航/刷新瞬间 Chromium 会出 about:blank 全白帧，直接显示出来就是闪屏。
 // 抽样画到 24×16 小画布统计近白像素，几乎全白就丢弃（保持遮罩或上一帧）。
+let AI_BLANK = null;
 function aiBlankFrame(im) {
   try {
     const W = 24, H = 16;
-    const c = document.createElement('canvas');
-    c.width = W; c.height = H;
-    const g = c.getContext && c.getContext('2d', { willReadFrequently: true });
+    if (!AI_BLANK) {
+      AI_BLANK = document.createElement('canvas');
+      AI_BLANK.width = W; AI_BLANK.height = H;
+    }
+    const g = AI_BLANK.getContext && AI_BLANK.getContext('2d', { willReadFrequently: true });
     if (!g || !g.getImageData) return false;
     g.drawImage(im, 0, 0, W, H);
     const d = g.getImageData(0, 0, W, H).data;
@@ -1275,6 +1278,14 @@ function aiBlankFrame(im) {
     }
     return white >= W * H - 1;
   } catch (e) { return false; }
+}
+// 清空画布（断开/换号时别留上一个账号的画面）
+function aiClearShot() {
+  const cv = $('ai-shot');
+  try {
+    const g = cv && cv.getContext ? cv.getContext('2d') : null;
+    if (g) g.clearRect(0, 0, cv.width, cv.height);
+  } catch (e) { /* ignore */ }
 }
 function aiSendRaw(action) {
   return fetch(withAcct('/api/aiview/input'), {
@@ -1352,8 +1363,8 @@ function aiLeave() {
   clearTimeout(AI.wheelTimer); AI.wheelTimer = 0; AI.wheel = null;
   AI.q = []; AI.qBusy = false; AI.kick = false;
   aiFreeUrl();
-  const img = $('ai-shot');
-  if (img) img.removeAttribute('src');
+  aiClearShot();
+  AI.checkBlank = false;
   fetch(withAcct('/api/aiview/stop'), { method: 'POST', keepalive: true }).catch(() => {});
   aiSetPill('p-off', '未连接');
   aiMask(true, '已断开，点「连接」重新打开');
@@ -1367,8 +1378,7 @@ function aiRestart() {
   AI.q = []; AI.qBusy = false; AI.kick = false;
   AI.gen++; AI.busy = false;
   aiFreeUrl();
-  const img = $('ai-shot');
-  if (img) img.removeAttribute('src');
+  aiClearShot();
   aiConnect();
 }
 function aiEnter() {
@@ -1399,7 +1409,7 @@ async function aiConnect() {
   const tag = $('ai-acct');
   if (tag) tag.textContent = (S && S.account && S.account.name) ? S.account.name : '';
   aiSetPill('p-warn', '启动中…');
-  aiMask(true, '正在打开 AI 页面（约 3–5 秒）…');
+  aiMask(true, '正在载入 AI 页面（约 5–8 秒）…');
   aiButtons();
   try {
     // 启动含「等调试端口 + 打开页面」，服务端最坏可到 30 秒级：单独放宽到 45 秒（其它写操作仍 15 秒）
@@ -1417,7 +1427,7 @@ async function aiConnect() {
       aiMask(true, '启动失败：' + ((r && r.error) || '未知错误'));
       return;
     }
-    AI.running = true; AI.seq = 0; AI.fail = 0; AI.kick = false;
+    AI.running = true; AI.seq = 0; AI.fail = 0; AI.kick = false; AI.checkBlank = true;
     AI.q = []; AI.qBusy = false;
     aiSetPill('p-ok', '运行中');
     aiPoll();
@@ -1438,7 +1448,7 @@ function aiPoll() {
       if (r.status === 401) { location.href = '/login'; return; }
       if (r.status === 204) {
         AI.fail = 0;
-        const gap = AI.kick ? 20 : 140;
+        const gap = AI.kick ? 20 : 160;
         AI.kick = false;
         next(gap);
         return;
@@ -1452,36 +1462,70 @@ function aiPoll() {
         const w = parseInt(r.headers.get('x-view-w') || '', 10);
         const h = parseInt(r.headers.get('x-view-h') || '', 10);
         if (w > 0 && h > 0) { AI.vw = w; AI.vh = h; }
-        let objUrl = '';
-        try { objUrl = URL.createObjectURL(blob); } catch (e) { objUrl = ''; }
-        if (objUrl) {
-          // 先在离屏 Image 里解码完，再换可见 <img> 的 src：直接换 src 时大帧还没解码好，
-          // <img> 会短暂空一下（看起来像闪屏）
-          const pre = new Image();
-          pre.src = objUrl;
-          let done = false;
-          let fin = () => {};
-          const ready = new Promise((res) => {
-            fin = () => { if (!done) { done = true; res(); } };
-            if (typeof pre.decode === 'function') {
-              try { pre.decode().then(fin, fin); } catch (e) { fin(); }
-            } else { pre.onload = fin; pre.onerror = fin; }
-            setTimeout(fin, 150); // 极端环境兜底：不让解码等待卡住帧流
-          });
-          await ready;
-          if (!alive()) { try { URL.revokeObjectURL(objUrl); } catch (e) {} return; }
-          if (aiBlankFrame(pre)) {
-            // 纯白空帧：不换画面（打开时继续盖着遮罩，刷新时保持旧画面）
-            try { URL.revokeObjectURL(objUrl); } catch (e) {}
+        // 解码放在浏览器线程池（createImageBitmap 不占主线程），并按显示区物理像素直接缩放：
+        // 不把整张 2560×1720 大图拖到主线程/GPU 上每帧重采样（那样打字、滚动会跟面板抢主线程，整体发卡）
+        let bmp = null, tmpUrl = '';
+        try {
+          const cv0 = $('ai-shot');
+          const rc = cv0 && cv0.getBoundingClientRect ? cv0.getBoundingClientRect() : null;
+          let tw = 0, th = 0;
+          if (rc && rc.width > 0 && rc.height > 0) {
+            const dpr = Math.min(2, Number(window.devicePixelRatio) || 1);
+            tw = Math.max(1, Math.round(rc.width * dpr));
+            th = Math.max(1, Math.round(rc.height * dpr));
+          }
+          if (typeof createImageBitmap === 'function') {
+            try {
+              bmp = (tw > 0 && th > 0)
+                ? await createImageBitmap(blob, { resizeWidth: tw, resizeHeight: th, resizeQuality: 'high' })
+                : await createImageBitmap(blob);
+            } catch (e) { bmp = null; }
+          }
+          if (!bmp) {
+            // 回退（不支持 createImageBitmap 的旧环境）：离屏 Image 解码后再画
+            try { tmpUrl = URL.createObjectURL(blob); } catch (e) { tmpUrl = ''; }
+            const pre = new Image();
+            if (tmpUrl) pre.src = tmpUrl;
+            let done = false;
+            await new Promise((res) => {
+              const fin = () => { if (!done) { done = true; res(); } };
+              if (typeof pre.decode === 'function') {
+                try { pre.decode().then(fin, fin); } catch (e) { fin(); }
+              } else { pre.onload = fin; pre.onerror = fin; }
+              setTimeout(fin, 150); // 极端环境兜底：不让解码等待卡住帧流
+            });
+            bmp = pre;
+          }
+          if (!alive()) { if (bmp && bmp.close) bmp.close(); if (tmpUrl) { try { URL.revokeObjectURL(tmpUrl); } catch (e) {} } return; }
+          // 纯白空帧只防刚打开那一下：之后逐帧做全图抽样判定纯属白烧 CPU，交给服务端门闸
+          if (AI.checkBlank && aiBlankFrame(bmp)) {
+            if (bmp && bmp.close) bmp.close();
+            if (tmpUrl) { try { URL.revokeObjectURL(tmpUrl); } catch (e) {} }
           } else {
-            const old = AI.url;
-            AI.url = objUrl;
-            const img = $('ai-shot');
-            if (img) img.src = objUrl;
-            if (old) setTimeout(() => { try { URL.revokeObjectURL(old); } catch (e) {} }, 1500);
+            AI.checkBlank = false;
+            try {
+              const cv = $('ai-shot');
+              const g = cv && cv.getContext ? cv.getContext('2d') : null;
+              const sw = (bmp && (bmp.width || bmp.naturalWidth)) || 0;
+              const sh = (bmp && (bmp.height || bmp.naturalHeight)) || 0;
+              if (g && sw > 0 && sh > 0) {
+                let dw = sw, dh = sh;
+                const r2 = cv.getBoundingClientRect ? cv.getBoundingClientRect() : null;
+                if (r2 && r2.width > 0 && r2.height > 0) {
+                  const dpr = Math.min(2, Number(window.devicePixelRatio) || 1);
+                  const want = Math.max(1, Math.round(r2.width * dpr));
+                  dw = Math.min(sw, want);
+                  dh = Math.max(1, Math.round(dw * sh / sw));
+                }
+                if (cv.width !== dw || cv.height !== dh) { cv.width = dw; cv.height = dh; }
+                g.drawImage(bmp, 0, 0, dw, dh);
+              }
+            } catch (e) { /* 画不进去不影响继续拉下一帧 */ }
+            if (bmp && bmp.close) bmp.close();
+            if (tmpUrl) { try { URL.revokeObjectURL(tmpUrl); } catch (e) {} }
             aiMask(false);
           }
-        }
+        } catch (e) { /* 单帧失败不拖垮帧流 */ }
         const gap = AI.kick ? 20 : 40;
         AI.kick = false;
         next(gap);
@@ -1587,7 +1631,7 @@ function aiPoll() {
 const aiBtnConnect = $('ai-connect');
 if (aiBtnConnect) aiBtnConnect.onclick = () => aiConnect();
 const aiBtnReload = $('ai-reload');
-if (aiBtnReload) aiBtnReload.onclick = () => { if (AI.running) aiSend({ t: 'reload' }); };
+if (aiBtnReload) aiBtnReload.onclick = () => { if (AI.running) { AI.checkBlank = true; aiSend({ t: 'reload' }); } };
 const aiBtnDisconnect = $('ai-disconnect');
 if (aiBtnDisconnect) aiBtnDisconnect.onclick = () => { aiLeave(); toast('AI 页面已断开', true); };
 const aiBtnClose = $('ai-close');
