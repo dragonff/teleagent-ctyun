@@ -553,6 +553,8 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
 .aibox .aiview{position:relative;width:100%;max-width:min(100%,calc((100vh - 270px) * 1280 / 860));margin:8px auto 10px;
   aspect-ratio:1280/860;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#0b0b12;outline:none}
 .aibox .aiview canvas{display:block;width:100%;height:100%;cursor:default;user-select:none;-webkit-user-drag:none;background:#0b0b12}
+#ai-perf{position:fixed;left:8px;bottom:8px;z-index:9999;max-width:96vw;padding:4px 8px;border-radius:6px;background:rgba(0,0,0,.78);color:#7dfa9c;font:11px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;pointer-events:none}
+#ai-perf[hidden]{display:none}
 .aibox .aiview textarea{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none;pointer-events:none}
 .aibox .aimask{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;
   font-size:13px;color:#e6e1f5;background:rgba(9,7,18,.58);backdrop-filter:blur(2px)}
@@ -955,6 +957,7 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
     <div class="sub foot">画面是服务端浏览器的实时截图：点击画面后可直接打字（支持中文输入法），滚轮或单指拖动滚动、轻点点击。首次用某账号打开会弹官方「协议已更新」确认，勾选并点确认一次即可（记在该账号的浏览器资料里）。</div>
   </div>
 </div>
+<div id="ai-perf" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
@@ -1228,8 +1231,46 @@ $('acct-manage').onclick = () => { renderAcctManage(); openModal($('acct-modal')
 const AI = {
   running: false, busy: false, gen: 0, seq: 0, timer: 0, url: '', vw: 1280, vh: 860,
   wheel: null, wheelTimer: 0, fail: 0,
-  q: [], qBusy: false, kick: false, checkBlank: false,
+  q: [], qBusy: false, kick: false, checkBlank: false, ctx: null,
 };
+// 性能探针：面板地址带 #aiperf（.../8590/#aiperf）时左下角显示实时数值，用来定位「卡」在哪一段。
+// rAF=主线程/合成器还能跑多少帧（掉到 30 以下说明页面本身卡）；longtask=主线程被长任务卡住的次数；
+// 拉帧=HTTP 往返+读 body；解码=createImageBitmap；绘制=drawImage。
+const AI_PERF = {
+  on: /aiperf/.test((location.hash || '') + (location.search || '')),
+  fetchSum: 0, fetchN: 0, bmpSum: 0, bmpN: 0, drawSum: 0, drawN: 0, bytes: 0, longTasks: 0, lastLong: 0,
+};
+(function aiPerfLoop() {
+  if (!AI_PERF.on) return;
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) { AI_PERF.longTasks++; AI_PERF.lastLong = Math.round(e.duration || 0); }
+    }).observe({ entryTypes: ['longtask'] });
+  } catch (e) { /* 没有 longtask 能力 */ }
+  let frames = 0, last = performance.now();
+  const tick = () => {
+    frames++;
+    const now = performance.now();
+    if (now - last >= 1000) {
+      const el = $('ai-perf');
+      if (el) {
+        el.hidden = !aiOpen();
+        if (!el.hidden) {
+          const p = AI_PERF, av = (s2, n) => (n ? (s2 / n).toFixed(1) : '-');
+          el.textContent = 'rAF ' + frames + 'fps | 长任务 ' + p.longTasks + ' (最近 ' + p.lastLong + 'ms)'
+            + ' | 拉帧 ' + av(p.fetchSum, p.fetchN) + 'ms×' + p.fetchN
+            + ' | 解码 ' + av(p.bmpSum, p.bmpN) + 'ms'
+            + ' | 绘制 ' + av(p.drawSum, p.drawN) + 'ms'
+            + ' | ' + (p.bmpN ? (p.bytes / p.bmpN / 1024).toFixed(0) : '-') + 'KB/帧';
+          p.fetchSum = p.fetchN = p.bmpSum = p.bmpN = p.drawSum = p.drawN = p.bytes = 0;
+        }
+      }
+      frames = 0; last = now;
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+})();
 function aiSetPill(cls, txt) {
   const p = $('ai-pill');
   if (p) { p.className = 'pill ' + cls; p.textContent = txt || ''; }
@@ -1336,7 +1377,7 @@ function aiKick() {
   if (!AI.running || !aiOpen() || document.hidden) return;
   if (AI.timer) {
     clearTimeout(AI.timer);
-    AI.timer = setTimeout(aiPoll, 25);
+    AI.timer = setTimeout(aiPoll, 10);
   } else {
     AI.kick = true; // 当前有帧请求在飞：等它回来时用短间隔续下一轮
   }
@@ -1442,13 +1483,14 @@ function aiPoll() {
   const acctAt = ACCT, gen = AI.gen;
   const alive = () => acctAt === ACCT && gen === AI.gen && AI.running && aiOpen();
   const next = (ms) => { if (alive()) AI.timer = setTimeout(aiPoll, ms); };
+  const pf0 = AI_PERF.on ? performance.now() : 0;
   fetch(withAcct('/api/aiview/frame?seq=' + AI.seq), { cache: 'no-store', signal: timeoutSignal(15000) })
     .then(async (r) => {
       if (!alive()) return;
       if (r.status === 401) { location.href = '/login'; return; }
       if (r.status === 204) {
         AI.fail = 0;
-        const gap = AI.kick ? 20 : 160;
+        const gap = AI.kick ? 10 : 140;
         AI.kick = false;
         next(gap);
         return;
@@ -1456,6 +1498,7 @@ function aiPoll() {
       if (r.status === 200) {
         AI.fail = 0;
         const blob = await r.blob();
+        if (AI_PERF.on && pf0) { AI_PERF.fetchSum += performance.now() - pf0; AI_PERF.fetchN++; AI_PERF.bytes += blob.size || 0; }
         if (!alive()) return;
         const seq = parseInt(r.headers.get('x-frame-seq') || '', 10);
         if (Number.isFinite(seq)) AI.seq = seq;
@@ -1474,6 +1517,7 @@ function aiPoll() {
             tw = Math.max(1, Math.round(rc.width * dpr));
             th = Math.max(1, Math.round(rc.height * dpr));
           }
+          const pd0 = AI_PERF.on ? performance.now() : 0;
           if (typeof createImageBitmap === 'function') {
             try {
               bmp = (tw > 0 && th > 0)
@@ -1496,6 +1540,7 @@ function aiPoll() {
             });
             bmp = pre;
           }
+          if (AI_PERF.on && pd0) { AI_PERF.bmpSum += performance.now() - pd0; AI_PERF.bmpN++; }
           if (!alive()) { if (bmp && bmp.close) bmp.close(); if (tmpUrl) { try { URL.revokeObjectURL(tmpUrl); } catch (e) {} } return; }
           // 纯白空帧只防刚打开那一下：之后逐帧做全图抽样判定纯属白烧 CPU，交给服务端门闸
           if (AI.checkBlank && aiBlankFrame(bmp)) {
@@ -1505,7 +1550,10 @@ function aiPoll() {
             AI.checkBlank = false;
             try {
               const cv = $('ai-shot');
-              const g = cv && cv.getContext ? cv.getContext('2d') : null;
+              if (!AI.ctx || AI.ctx.canvas !== cv) {
+                AI.ctx = cv && cv.getContext ? (cv.getContext('2d', { alpha: false, desynchronized: true }) || null) : null;
+              }
+              const g = AI.ctx;
               const sw = (bmp && (bmp.width || bmp.naturalWidth)) || 0;
               const sh = (bmp && (bmp.height || bmp.naturalHeight)) || 0;
               if (g && sw > 0 && sh > 0) {
@@ -1518,7 +1566,9 @@ function aiPoll() {
                   dh = Math.max(1, Math.round(dw * sh / sw));
                 }
                 if (cv.width !== dw || cv.height !== dh) { cv.width = dw; cv.height = dh; }
+                const pg0 = AI_PERF.on ? performance.now() : 0;
                 g.drawImage(bmp, 0, 0, dw, dh);
+                if (pg0) { AI_PERF.drawSum += performance.now() - pg0; AI_PERF.drawN++; }
               }
             } catch (e) { /* 画不进去不影响继续拉下一帧 */ }
             if (bmp && bmp.close) bmp.close();
@@ -1526,7 +1576,7 @@ function aiPoll() {
             aiMask(false);
           }
         } catch (e) { /* 单帧失败不拖垮帧流 */ }
-        const gap = AI.kick ? 20 : 40;
+        const gap = AI.kick ? 8 : 24;
         AI.kick = false;
         next(gap);
         return;
