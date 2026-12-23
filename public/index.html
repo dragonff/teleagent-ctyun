@@ -32,12 +32,18 @@ body{
   color:var(--txt);font:13.5px/1.6 "Segoe UI","Microsoft YaHei",system-ui,-apple-system;
   min-height:100vh;padding:18px;
 }
-.wrap{max-width:1120px;margin:0 auto}
-/* 页脚：内容最底部左侧的项目地址，随主题变量变色 */
-.projfoot{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:18px 0 2px;padding-top:12px;
-  border-top:1px solid var(--line);font-size:11px;color:var(--dim)}
-.projfoot a{color:var(--primary2);font-weight:600;text-decoration:none;overflow-wrap:anywhere}
+.wrap{max-width:1120px;margin:0 auto;padding-bottom:46px}
+/* 左下角悬浮项目地址：固定视口左下，不随页面滚动；层级低于 toast(60) */
+.projfoot{position:fixed;left:18px;bottom:14px;z-index:40;display:flex;align-items:center;gap:6px;
+  padding:6px 11px;border:1px solid var(--line);border-radius:99px;background:var(--card2);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  font-size:11px;color:var(--dim);box-shadow:0 6px 20px rgba(0,0,0,.22);max-width:calc(100vw - 36px)}
+.projfoot a{color:var(--primary2);font-weight:600;text-decoration:none;white-space:nowrap}
 .projfoot a:hover{text-decoration:underline}
+html.theme-green .projfoot{box-shadow:0 6px 20px rgba(16,130,88,.14)}
+@media(max-width:640px){
+  .projfoot{left:12px;bottom:12px;gap:5px;padding:5px 10px;font-size:10px}
+}
 /* 顶栏：仿 MoviePilot 的玻璃 app bar */
 .appbar{display:flex;align-items:center;gap:12px;padding:2px 0 12px;margin-bottom:13px;border-bottom:1px solid var(--line)}
 .logo{width:40px;height:40px;border-radius:12px;flex:none;display:grid;place-items:center;overflow:hidden;
