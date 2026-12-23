@@ -75,3 +75,54 @@ test('AiView：按键表与坐标夹取', () => {
   assert.equal(AiView.clampNum(99, 0, 10), 10);
   assert.equal(AiView.clampNum('abc', 0, 10, 2), 2);
 });
+
+test('AiView：会话已建但首帧未到按「无变化」处理；缺账号一律拿不到帧', () => {
+  const { av, dir } = mk();
+  try {
+    av.session = { acctId: 'aaa', frame: null, seq: 0, vw: 1280, vh: 860 };
+    // 启动中：不能报 running:false（前端会当成会话已断开），应让前端稍后重试
+    assert.deepEqual(av.frame('aaa', 0), { same: true, seq: 0 });
+    assert.deepEqual(av.frame('', 0), { running: false });
+    assert.deepEqual(av.frame(null, 0), { running: false });
+    const buf = Buffer.from('fake-jpeg');
+    av.session.frame = buf; av.session.seq = 1;
+    // 有帧之后，缺账号同样不能读到当前会话的画面
+    assert.deepEqual(av.frame('', 1), { running: false });
+    assert.deepEqual(av.frame(null, 1), { running: false });
+    assert.equal(av.frame('aaa', 1).same, true);
+    assert.equal(av.frame('aaa', 0).buf, buf);
+    av.session = null;
+    av.dispose();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('AiView：闲置回收两级判据（静止 30 秒 / 无操作 2 倍超时即使仍在动）', () => {
+  const { av, dir } = mk();
+  try {
+    const now = Date.now();
+    let stopped = 0;
+    av.stop = () => { stopped++; return Promise.resolve(); };
+    // 刚操作过：不回收
+    av.session = { acctId: 'aaa', lastInputAt: now, lastFrameAt: now };
+    av._reap();
+    assert.equal(stopped, 0);
+    // 无操作超 5 分钟但画面还在动（流式输出）且未到 10 分钟：不回收
+    av.session = { acctId: 'aaa', lastInputAt: now - 6 * 60 * 1000, lastFrameAt: now - 1000 };
+    av._reap();
+    assert.equal(stopped, 0);
+    // 无操作超 5 分钟且画面已静止 30 秒以上：回收
+    av.session = { acctId: 'aaa', lastInputAt: now - 6 * 60 * 1000, lastFrameAt: now - 31000 };
+    av._reap();
+    assert.equal(stopped, 1);
+    // 动画页持续刷帧：无操作满 10 分钟强制回收
+    av.session = { acctId: 'aaa', lastInputAt: now - 11 * 60 * 1000, lastFrameAt: now };
+    av._reap();
+    assert.equal(stopped, 2);
+    av.session = null;
+    av.dispose();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

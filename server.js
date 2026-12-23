@@ -673,7 +673,12 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (req.method === 'POST' && url.pathname === '/api/aiview/stop') {
-      try { await aiView.stop('面板断开'); } catch { /* ignore */ }
+      // 只停指定账号的会话（多标签页互不顶掉）；没带 acct 才停全部
+      const id = String(url.searchParams.get('acct') || '').trim().toLowerCase();
+      try {
+        if (id) await aiView.stopIf(id, '面板断开');
+        else await aiView.stop('面板断开');
+      } catch { /* ignore */ }
       return json(res, { ok: true });
     }
     if (req.method === 'GET' && url.pathname === '/api/aiview/frame') {

@@ -1194,7 +1194,7 @@ $('acct-manage').onclick = () => { renderAcctManage(); openModal($('acct-modal')
 // 后端 /api/aiview/*：start 启动当前账号的独立浏览器会话；frame 拉最新 JPEG（204=无变化）；
 // input 转发点击 / 滚轮 / 文本 / 控制键。离开页签或切账号即断开；服务端闲置 5 分钟也会自动关闭。
 const AI = {
-  running: false, busy: false, seq: 0, timer: 0, url: '', vw: 1280, vh: 860,
+  running: false, busy: false, gen: 0, seq: 0, timer: 0, url: '', vw: 1280, vh: 860,
   wheel: null, wheelTimer: 0, fail: 0,
 };
 function aiSetPill(cls, txt) {
@@ -1239,7 +1239,7 @@ function aiFlushWheel() {
   aiSend({ t: 'wheel', x: w.x, y: w.y, dx: Math.round(w.dx), dy: Math.round(w.dy) });
 }
 function aiLeave() {
-  AI.running = false;
+  AI.gen++; AI.running = false; AI.busy = false;
   clearTimeout(AI.timer); AI.timer = 0;
   clearTimeout(AI.wheelTimer); AI.wheelTimer = 0; AI.wheel = null;
   aiFreeUrl();
@@ -1255,7 +1255,7 @@ function aiRestart() {
   AI.running = false;
   clearTimeout(AI.timer); AI.timer = 0;
   clearTimeout(AI.wheelTimer); AI.wheelTimer = 0; AI.wheel = null;
-  AI.busy = false;
+  AI.gen++; AI.busy = false;
   aiFreeUrl();
   const img = $('ai-shot');
   if (img) img.removeAttribute('src');
@@ -1269,6 +1269,8 @@ function aiEnter() {
 async function aiConnect() {
   if (AI.busy) return;
   AI.busy = true;
+  const gen = ++AI.gen;
+  const acctAt = ACCT;
   clearTimeout(AI.timer); AI.timer = 0;
   const tag = $('ai-acct');
   if (tag) tag.textContent = (S && S.account && S.account.name) ? S.account.name : '';
@@ -1276,7 +1278,15 @@ async function aiConnect() {
   aiMask(true, '正在启动独立浏览器（约 2–4 秒）…');
   aiButtons();
   try {
-    const r = await post('/api/aiview/start');
+    // 启动含「等调试端口 + 打开页面」，服务端最坏可到 30 秒级：单独放宽到 45 秒（其它写操作仍 15 秒）
+    const r = await post('/api/aiview/start', undefined, 45000);
+    if (gen !== AI.gen) {
+      // 启动期间切了账号或离开页签：结果作废；若服务端已起会话，按旧账号定向停掉，别留孤儿进程
+      if (r && r.ok) {
+        try { await fetch('/api/aiview/stop?acct=' + encodeURIComponent(acctAt), { method: 'POST', keepalive: true }); } catch (e) {}
+      }
+      return;
+    }
     if (!r || !r.ok) {
       AI.running = false;
       aiSetPill('p-err', '启动失败');
@@ -1287,8 +1297,7 @@ async function aiConnect() {
     aiSetPill('p-ok', '运行中');
     aiPoll();
   } finally {
-    AI.busy = false;
-    aiButtons();
+    if (gen === AI.gen) { AI.busy = false; aiButtons(); }
   }
 }
 function aiPoll() {
@@ -1347,8 +1356,11 @@ function aiPoll() {
 (function aiBind() {
   const img = $('ai-shot'), ime = $('ai-ime');
   if (!img || !ime) return;
+  // 触屏轻点在 touchend 里已转发一次点击；随后浏览器合成的 click 要忽略，否则一次轻点变双击
+  let lastTouchAt = 0;
   img.addEventListener('click', (e) => {
     if (!AI.running) return;
+    if (Date.now() - lastTouchAt < 700) return;
     const p = aiPoint(e.clientX, e.clientY);
     aiSend({ t: 'click', x: p.x, y: p.y });
     try { ime.focus({ preventScroll: true }); } catch (err) { try { ime.focus(); } catch (e2) {} }
@@ -1385,6 +1397,7 @@ function aiPoll() {
   }, { passive: false });
   img.addEventListener('touchend', () => {
     if (!touch) return;
+    lastTouchAt = Date.now();
     if (touch.moved < 10 && AI.running) {
       const p = aiPoint(touch.lx, touch.ly);
       aiSend({ t: 'click', x: p.x, y: p.y });
@@ -1420,6 +1433,11 @@ const aiBtnReload = $('ai-reload');
 if (aiBtnReload) aiBtnReload.onclick = () => { if (AI.running) aiSend({ t: 'reload' }); };
 const aiBtnDisconnect = $('ai-disconnect');
 if (aiBtnDisconnect) aiBtnDisconnect.onclick = () => { aiLeave(); toast('AI 页面已断开', true); };
+// 直接关标签页 / 刷新不会走 aiLeave：用 keepalive 请求顺手停掉服务端会话
+window.addEventListener('pagehide', () => {
+  if (VIEW !== 'ai' || !AI.running) return;
+  try { fetch(withAcct('/api/aiview/stop'), { method: 'POST', keepalive: true }).catch(() => {}); } catch (e) {}
+});
 
 // ---- 视图切换：概览 / AI 页面 / 设置 ----
 // 概览只留「当前账号在跑什么」（保活 / 积分 / 电源）；
@@ -2075,8 +2093,9 @@ function toast(msg, ok=true) {
 function timeoutSignal(ms) {
   try { return AbortSignal.timeout(ms); } catch { return undefined; }
 }
-async function post(url, body) {
-  const opt = { method: 'POST', signal: timeoutSignal(15000) };
+async function post(url, body, timeoutMs) {
+  const tm = Number(timeoutMs) > 0 ? Number(timeoutMs) : 15000;
+  const opt = { method: 'POST', signal: timeoutSignal(tm) };
   if (body) { opt.headers = { 'content-type': 'application/json' }; opt.body = JSON.stringify(body); }
   try {
     const r = await fetch(withAcct(url), opt);

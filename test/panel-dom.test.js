@@ -1067,3 +1067,49 @@ test('AI 页面页签：进入后启动会话、渲染画面并转发输入，�
   assert.ok(calls.some((c) => c.includes('POST /api/aiview/stop')), '离开页签应通知服务端关闭浏览器');
   dom.window.close();
 });
+
+// 触屏轻点只能转发一次点击（touchend 已转发；浏览器随后合成的 click 必须忽略）
+test('AI 页面触屏：轻点只转发一次点击，pagehide 会通知服务端断开', async () => {
+  const dom = await boot();
+  const win = dom.window, doc = win.document;
+  Object.defineProperty(doc, 'hidden', { configurable: true, get: () => false });
+  const calls = [];
+  win.URL.createObjectURL = () => 'blob:mock-frame';
+  win.URL.revokeObjectURL = () => {};
+  win.fetch = async (url, opt) => {
+    const u = String(url);
+    const method = (opt && opt.method) || 'GET';
+    const body = opt && opt.body ? String(opt.body) : '';
+    calls.push({ m: method, u, body });
+    if (u.includes('/api/aiview/start')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, running: true, acct: 'aaa' }), headers: new Map() };
+    }
+    if (u.includes('/api/aiview/frame')) {
+      return { ok: false, status: 204, json: async () => ({}), headers: new Map() };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }), headers: new Map() };
+  };
+  doc.getElementById('tab-ai').click();
+  await wait(300);
+  assert.match(doc.getElementById('ai-pill').textContent, /运行中/);
+
+  const mkTouch = (type, x, y) => {
+    const e = new win.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientX: x, clientY: y }] });
+    return e;
+  };
+  const img = doc.getElementById('ai-shot');
+  img.dispatchEvent(mkTouch('touchstart', 20, 20));
+  img.dispatchEvent(mkTouch('touchend', 21, 20));
+  // 浏览器在 touchend 之后合成的原生 click：不应再转发一次
+  img.dispatchEvent(new win.MouseEvent('click', { clientX: 21, clientY: 20, bubbles: true }));
+  await wait(80);
+  const clicks = calls.filter((c) => c.u.includes('/api/aiview/input') && /"t":"click"/.test(c.body));
+  assert.equal(clicks.length, 1, '一次轻点只能转发一次点击');
+
+  // 关闭标签页/刷新（pagehide）：带账号通知服务端停掉会话
+  win.dispatchEvent(new win.Event('pagehide'));
+  await wait(30);
+  assert.ok(calls.some((c) => c.m === 'POST' && c.u.includes('/api/aiview/stop') && /acct=/.test(c.u)), 'pagehide 应通知服务端断开');
+  dom.window.close();
+});
