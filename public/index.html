@@ -430,6 +430,8 @@ body.acct-drag,body.acct-drag *{cursor:grabbing!important;user-select:none!impor
   /* 360px 下三按钮均分，"打开云电脑"带 emoji 会折成两行，压紧字号让它保持单行 */
   @media(max-width:400px){
     .actions .btn{font-size:11px;padding:8px 3px;gap:3px;white-space:nowrap}
+    /* 实例保活卡 4 个按钮（含「打开云电脑」「AI 页面」）：再压一点，避免 360px 溢出 */
+    #view-dash .actions .btn{font-size:10px;letter-spacing:-.2px;padding:8px 2px}
   }
   .btn{min-height:34px}
   .chip{min-height:32px}
@@ -538,14 +540,20 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
 @media(max-width:640px){
   .themebtn{font-size:10px;padding:4px 9px}
 }
-/* AI 页面：服务端 Chromium 截图流 + 输入转发 */
-.aicard .aiview{position:relative;width:100%;max-width:min(100%,calc(76vh * 1280 / 860));margin:8px auto 10px;
+/* AI 页面弹窗：服务端 Chromium 截图流 + 输入转发 */
+.aibox{width:min(1120px,96vw);padding:16px 18px}
+.aibox .aihead{display:flex;align-items:center;gap:9px;margin-bottom:6px}
+.aibox .aihead h3{display:flex;align-items:center;gap:7px;min-width:0;flex:1;margin:0;font-size:15px}
+.aibox .aihead .ico{width:24px;height:24px;flex:none;margin:0 1px 0 0;
+  background:linear-gradient(145deg,#a855f7,#7c3aed)}
+.aibox .aihead .acctag{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40%}
+.aibox .aiview{position:relative;width:100%;max-width:min(100%,calc((100vh - 230px) * 1280 / 860));margin:8px auto 10px;
   aspect-ratio:1280/860;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#0b0b12;outline:none}
-.aicard .aiview img{display:block;width:100%;height:100%;object-fit:contain;cursor:default;user-select:none;-webkit-user-drag:none;background:#0b0b12}
-.aicard .aiview textarea{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none;pointer-events:none}
-.aicard .aimask{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;
+.aibox .aiview img{display:block;width:100%;height:100%;object-fit:contain;cursor:default;user-select:none;-webkit-user-drag:none;background:#0b0b12}
+.aibox .aiview textarea{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none;pointer-events:none}
+.aibox .aimask{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;
   font-size:13px;color:#e6e1f5;background:rgba(9,7,18,.58);backdrop-filter:blur(2px)}
-.aicard .aimask[hidden]{display:none}
+.aibox .aimask[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -594,7 +602,6 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
   <!-- 视图切换：概览 = 当前账号的运行态；设置 = 凭据 / 面板 / 推送 / 部署机 -->
   <div class="tabs" role="tablist" aria-label="视图切换">
     <button class="tab on" id="tab-dash" role="tab" aria-selected="true" aria-controls="view-dash">概览</button>
-    <button class="tab" id="tab-ai" role="tab" aria-selected="false" aria-controls="view-ai">AI 页面</button>
     <button class="tab" id="tab-set" role="tab" aria-selected="false" aria-controls="view-set">设置<span class="dot" id="set-dot" hidden></span></button>
   </div>
 
@@ -625,6 +632,7 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
       <div class="row minor"><span>自愈次数</span><b id="ka-heal">--</b></div>
       <div class="actions">
         <button class="btn primary" id="ka-open">🚀 打开云电脑</button>
+        <button class="btn" id="ka-ai">AI 页面</button>
         <button class="btn" id="ka-toggle">暂停/恢复</button>
         <button class="btn" id="ka-reconnect">立即保活</button>
       </div>
@@ -716,24 +724,6 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
   </div>
   </section>
 
-  <!-- AI 页面：服务端独立 Chromium（每账号独立资料），按需启动，闲置自动关闭 -->
-  <section id="view-ai" role="tabpanel" aria-labelledby="tab-ai" hidden>
-    <div class="card aicard">
-      <h2><span><i class="ico"><svg class="ic"><use href="#i-robot"/></svg></i>AI 页面<span class="acctag" id="ai-acct"></span></span><span id="ai-pill" class="pill p-off">未连接</span></h2>
-      <div class="sub" id="ai-msg">打开官方 AI 页面（agent.teleai.com.cn/teleagent）。每个账号用独立浏览器资料，互不串号；只在打开时占用资源，闲置约 5 分钟自动关闭。</div>
-      <div class="aiview" id="ai-wrap">
-        <img id="ai-shot" alt="AI 页面实时画面" draggable="false">
-        <textarea id="ai-ime" aria-label="页面文字输入" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
-        <div class="aimask" id="ai-mask"><span id="ai-mask-txt">点击「连接」打开 AI 页面</span></div>
-      </div>
-      <div class="actions">
-        <button class="btn primary" id="ai-connect">连接</button>
-        <button class="btn" id="ai-reload" disabled>刷新页面</button>
-        <button class="btn" id="ai-disconnect" disabled>断开</button>
-      </div>
-      <div class="sub foot">画面是服务端浏览器的实时截图：点击画面后可直接打字（支持中文输入法），滚轮或单指拖动滚动、轻点点击。首次用某账号打开会弹官方「协议已更新」确认，勾选并点确认一次即可（记在该账号的浏览器资料里）。</div>
-    </div>
-  </section>
 
   <!-- ============ 设置：和账号无关的配置集中在这里，不再跟账号卡混排 ============ -->
   <section id="view-set" role="tabpanel" aria-labelledby="tab-set" hidden>
@@ -939,6 +929,28 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
     </div>
   </div>
 </div>
+<!-- AI 页面弹窗：服务端独立 Chromium（每账号独立资料），按需启动，闲置自动关闭 -->
+<div class="modal" id="ai-modal" role="dialog" aria-modal="true" aria-labelledby="ai-title">
+  <div class="mbox aibox">
+    <div class="aihead">
+      <h3 id="ai-title"><i class="ico"><svg class="ic"><use href="#i-robot"/></svg></i>AI 页面<span class="acctag" id="ai-acct"></span></h3>
+      <span id="ai-pill" class="pill p-off">未连接</span>
+      <button class="btn" id="ai-close">关闭</button>
+    </div>
+    <div class="sub" id="ai-msg">打开官方 AI 页面（agent.teleai.com.cn/teleagent）。每个账号用独立浏览器资料，互不串号；只在打开时占用资源，闲置约 5 分钟自动关闭。</div>
+    <div class="aiview" id="ai-wrap">
+      <img id="ai-shot" alt="AI 页面实时画面" draggable="false">
+      <textarea id="ai-ime" aria-label="页面文字输入" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+      <div class="aimask" id="ai-mask"><span id="ai-mask-txt">正在打开 AI 页面…</span></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="ai-connect">连接</button>
+      <button class="btn" id="ai-reload" disabled>刷新页面</button>
+      <button class="btn" id="ai-disconnect" disabled>断开</button>
+    </div>
+    <div class="sub foot">画面是服务端浏览器的实时截图：点击画面后可直接打字（支持中文输入法），滚轮或单指拖动滚动、轻点点击。首次用某账号打开会弹官方「协议已更新」确认，勾选并点确认一次即可（记在该账号的浏览器资料里）。</div>
+  </div>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
@@ -990,8 +1002,8 @@ function setAcct(id) {
   ptRefreshReset();
   poll();
   loadLogs();
-  // 正停在 AI 页面时切账号：断开旧账号会话，用新账号重新打开（互不串号）
-  if (VIEW === 'ai') aiRestart();
+  // AI 弹窗开着时切账号：断开旧账号会话，用新账号重新打开（互不串号）
+  if (aiOpen()) aiRestart();
 }
 
 // 壁纸轮换：与 MoviePilot 同款 TMDB 源。
@@ -1238,6 +1250,15 @@ function aiFlushWheel() {
   if (!w || !AI.running) return;
   aiSend({ t: 'wheel', x: w.x, y: w.y, dx: Math.round(w.dx), dy: Math.round(w.dy) });
 }
+function aiOpen() {
+  const m = $('ai-modal');
+  return !!(m && m.classList.contains('on'));
+}
+function aiClose() {
+  aiLeave();
+  const m = $('ai-modal');
+  if (m && m.classList.contains('on')) shutModal(m);
+}
 function aiLeave() {
   AI.gen++; AI.running = false; AI.busy = false;
   clearTimeout(AI.timer); AI.timer = 0;
@@ -1251,7 +1272,7 @@ function aiLeave() {
   aiButtons();
 }
 function aiRestart() {
-  if (VIEW !== 'ai') return;
+  if (!aiOpen()) return;
   AI.running = false;
   clearTimeout(AI.timer); AI.timer = 0;
   clearTimeout(AI.wheelTimer); AI.wheelTimer = 0; AI.wheel = null;
@@ -1262,6 +1283,9 @@ function aiRestart() {
   aiConnect();
 }
 function aiEnter() {
+  const m = $('ai-modal');
+  if (!m) return;
+  if (!m.classList.contains('on')) openModal(m);
   const tag = $('ai-acct');
   if (tag) tag.textContent = (S && S.account && S.account.name) ? S.account.name : '';
   aiConnect();
@@ -1292,7 +1316,7 @@ async function aiConnect() {
     // 启动含「等调试端口 + 打开页面」，服务端最坏可到 30 秒级：单独放宽到 45 秒（其它写操作仍 15 秒）
     const r = await post('/api/aiview/start?scale=' + aiScale(), undefined, 45000);
     if (gen !== AI.gen) {
-      // 启动期间切了账号或离开页签：结果作废；若服务端已起会话，按旧账号定向停掉，别留孤儿进程
+      // 启动期间切了账号或关闭了弹窗：结果作废；若服务端已起会话，按旧账号定向停掉，别留孤儿进程
       if (r && r.ok) {
         try { await fetch('/api/aiview/stop?acct=' + encodeURIComponent(acctAt), { method: 'POST', keepalive: true }); } catch (e) {}
       }
@@ -1313,12 +1337,12 @@ async function aiConnect() {
 }
 function aiPoll() {
   clearTimeout(AI.timer); AI.timer = 0;
-  if (!AI.running || VIEW !== 'ai') return;
+  if (!AI.running || !aiOpen()) return;
   if (document.hidden) { AI.timer = setTimeout(aiPoll, 800); return; }
   const acctAt = ACCT;
   fetch(withAcct('/api/aiview/frame?seq=' + AI.seq), { cache: 'no-store', signal: timeoutSignal(15000) })
     .then(async (r) => {
-      if (acctAt !== ACCT || !AI.running || VIEW !== 'ai') return;
+      if (acctAt !== ACCT || !AI.running || !aiOpen()) return;
       if (r.status === 401) { location.href = '/login'; return; }
       if (r.status === 204) { AI.fail = 0; AI.timer = setTimeout(aiPoll, 180); return; }
       if (r.status === 200) {
@@ -1352,7 +1376,7 @@ function aiPoll() {
       aiButtons();
     })
     .catch(() => {
-      if (acctAt !== ACCT || !AI.running || VIEW !== 'ai') return;
+      if (acctAt !== ACCT || !AI.running || !aiOpen()) return;
       AI.fail++;
       if (AI.fail > 20) {
         AI.running = false;
@@ -1444,33 +1468,33 @@ const aiBtnReload = $('ai-reload');
 if (aiBtnReload) aiBtnReload.onclick = () => { if (AI.running) aiSend({ t: 'reload' }); };
 const aiBtnDisconnect = $('ai-disconnect');
 if (aiBtnDisconnect) aiBtnDisconnect.onclick = () => { aiLeave(); toast('AI 页面已断开', true); };
+const aiBtnClose = $('ai-close');
+if (aiBtnClose) aiBtnClose.onclick = () => aiClose();
+const kaAi = $('ka-ai');
+if (kaAi) kaAi.onclick = () => { if (!aiOpen()) aiEnter(); };
 // 直接关标签页 / 刷新不会走 aiLeave：用 keepalive 请求顺手停掉服务端会话
 window.addEventListener('pagehide', () => {
-  if (VIEW !== 'ai' || !AI.running) return;
+  if (!aiOpen() || !AI.running) return;
   try { fetch(withAcct('/api/aiview/stop'), { method: 'POST', keepalive: true }).catch(() => {}); } catch (e) {}
 });
 
 // ---- 视图切换：概览 / AI 页面 / 设置 ----
 // 概览只留「当前账号在跑什么」（保活 / 积分 / 电源）；
 // 凭据、面板密码、通知、部署机这些与账号无关或极少改的，统一收进设置。
-// 选择记在本地，刷新后仍停在同一页；默认概览。
+// 选择记在本地，刷新后仍停在同一页；默认概览。AI 页面改为弹窗入口（实例保活卡片「AI 页面」按钮）。
 let VIEW = localStorage.getItem('ta-view');
-if (VIEW !== 'set' && VIEW !== 'ai') VIEW = 'dash';
+if (VIEW !== 'set') VIEW = 'dash';
 function setView(v) {
-  if (v !== 'dash' && v !== 'set' && v !== 'ai') v = 'dash';
-  const prev = VIEW;
+  if (v !== 'dash' && v !== 'set') v = 'dash';
   VIEW = v;
   try { localStorage.setItem('ta-view', v); } catch (e) {}
-  [['dash', 'tab-dash', 'view-dash'], ['ai', 'tab-ai', 'view-ai'], ['set', 'tab-set', 'view-set']].forEach(([k, tid, vid]) => {
+  [['dash', 'tab-dash', 'view-dash'], ['set', 'tab-set', 'view-set']].forEach(([k, tid, vid]) => {
     const t = $(tid), s = $(vid);
     if (t) { t.classList.toggle('on', k === v); t.setAttribute('aria-selected', k === v ? 'true' : 'false'); }
     if (s) s.hidden = k !== v;
   });
-  if (prev === 'ai' && v !== 'ai') aiLeave();
-  if (v === 'ai') aiEnter();
 }
 $('tab-dash').onclick = () => setView('dash');
-$('tab-ai').onclick = () => setView('ai');
 $('tab-set').onclick = () => setView('set');
 setView(VIEW);
 
@@ -2250,7 +2274,7 @@ function openModal(el) {
 }
 function shutModal(el) {
   el.classList.remove('on');
-  if (!$('confirm').classList.contains('on') && !$('acct-modal').classList.contains('on')) {
+  if (!$('confirm').classList.contains('on') && !$('acct-modal').classList.contains('on') && !$('ai-modal').classList.contains('on')) {
     document.body.classList.remove('modal-open');
   }
   if (modalReturnFocus && modalReturnFocus.focus) modalReturnFocus.focus();
@@ -2263,10 +2287,13 @@ function confirmBox(title, text, action) {
   cfAction = action;
 }
 $('cf-no').onclick = () => { shutModal($('confirm')); cfAction = null; };
-// 弹窗统一支持 Esc 与点遮罩关闭：确认框在上层，先关它再关账号管理
+// 弹窗统一支持 Esc 与点遮罩关闭：确认框在上层，其次 AI 页面（关闭即断开），最后账号管理
 function closeModals() {
   if ($('confirm').classList.contains('on')) {
     shutModal($('confirm')); cfAction = null; return true;
+  }
+  if ($('ai-modal').classList.contains('on')) {
+    aiClose(); return true;
   }
   if ($('acct-modal').classList.contains('on')) {
     shutModal($('acct-modal')); return true;
@@ -2277,7 +2304,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { closeModals(); return; }
   if (e.key !== 'Tab') return;
   // Tab 焦点圈在弹窗内，避免键盘用户 Tab 到被遮罩的页面上
-  const open = ['confirm', 'acct-modal'].map((id) => $(id)).find((el) => el && el.classList.contains('on'));
+  const open = ['confirm', 'ai-modal', 'acct-modal'].map((id) => $(id)).find((el) => el && el.classList.contains('on'));
   if (!open) return;
   const items = Array.from(open.querySelectorAll('button:not([disabled]), [tabindex="0"], input:not([disabled])'));
   if (!items.length) return;
@@ -2287,7 +2314,7 @@ document.addEventListener('keydown', (e) => {
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
-['confirm', 'acct-modal'].forEach((id) => {
+['confirm', 'ai-modal', 'acct-modal'].forEach((id) => {
   $(id).addEventListener('click', (e) => {
     if (e.target === $(id)) closeModals();
   });

@@ -1006,8 +1006,8 @@ test('页脚项目地址：链接指向公开仓库并安全地新窗口打开',
   dom.window.close();
 });
 
-// AI 页面页签：进入后启动会话并渲染实时画面；离开页签会断开（省资源）
-test('AI 页面页签：进入后启动会话、渲染画面并转发输入，离开页签会断开', async () => {
+// AI 页面弹窗：点「AI 页面」按钮打开弹窗并启动会话、渲染实时画面；关闭弹窗会断开（省资源）
+test('AI 页面弹窗：点按钮打开弹窗启动会话、渲染画面并转发输入，关闭弹窗会断开', async () => {
   const dom = await boot();
   const win = dom.window, doc = win.document;
   // jsdom 默认 document.hidden=true（visibilityState=prerender）；真实可见浏览器是 false
@@ -1035,10 +1035,10 @@ test('AI 页面页签：进入后启动会话、渲染画面并转发输入，�
     return { ok: true, status: 200, json: async () => ({ ok: true }), headers: new Map() };
   };
 
-  doc.getElementById('tab-ai').click();
+  doc.getElementById('ka-ai').click();
   await wait(400);
-  assert.equal(doc.getElementById('view-ai').hidden, false, 'AI 页面应显示');
-  assert.equal(doc.getElementById('view-dash').hidden, true, '概览应隐藏');
+  assert.ok(doc.getElementById('ai-modal').classList.contains('on'), 'AI 页面弹窗应打开');
+  assert.equal(doc.getElementById('view-dash').hidden, false, '概览视图保持不变');
   assert.match(doc.getElementById('ai-pill').textContent, /运行中/);
   assert.equal(doc.getElementById('ai-mask').hidden, true, '收到首帧后遮罩应隐藏');
   assert.ok(frameN >= 1, '应至少拉取到一帧画面');
@@ -1060,11 +1060,11 @@ test('AI 页面页签：进入后启动会话、渲染画面并转发输入，�
   await wait(50);
   assert.ok(calls.some((c) => c.includes('/api/aiview/input')), '点击画面应转发输入事件');
 
-  // 离开页签 → 断开并通知服务端 stop
-  doc.getElementById('tab-dash').click();
+  // 关闭弹窗 → 断开并通知服务端 stop
+  doc.getElementById('ai-close').click();
   await wait(50);
-  assert.equal(doc.getElementById('view-ai').hidden, true, '离开后 AI 页面应隐藏');
-  assert.ok(calls.some((c) => c.includes('POST /api/aiview/stop')), '离开页签应通知服务端关闭浏览器');
+  assert.equal(doc.getElementById('ai-modal').classList.contains('on'), false, '关闭后弹窗应隐藏');
+  assert.ok(calls.some((c) => c.includes('POST /api/aiview/stop')), '关闭弹窗应通知服务端关闭浏览器');
   dom.window.close();
 });
 
@@ -1089,7 +1089,7 @@ test('AI 页面触屏：轻点只转发一次点击，pagehide 会通知服务�
     }
     return { ok: true, status: 200, json: async () => ({ ok: true }), headers: new Map() };
   };
-  doc.getElementById('tab-ai').click();
+  doc.getElementById('ka-ai').click();
   await wait(300);
   assert.match(doc.getElementById('ai-pill').textContent, /运行中/);
 
