@@ -126,3 +126,25 @@ test('AiView：闲置回收两级判据（静止 30 秒 / 无操作 2 倍超时�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AiView：导航/刷新加载中(frame.loading)不吐帧，避免 about:blank 白屏与半成品中间帧闪烁', () => {
+  const { av, dir } = mk();
+  try {
+    const buf = Buffer.from('fake-jpeg');
+    // 已有旧帧但正在刷新（loading=true）：按「无变化」处理，前端保持旧画面
+    av.session = { acctId: 'aaa', frame: buf, seq: 7, vw: 1280, vh: 860, loading: true };
+    assert.deepEqual(av.frame('aaa', 6), { same: true, seq: 7 });
+    // 首次打开：loading 期间即便已有白屏帧也不返回，前端继续显示遮罩
+    av.session = { acctId: 'aaa', frame: buf, seq: 1, vw: 1280, vh: 860, loading: true };
+    assert.deepEqual(av.frame('aaa', 0), { same: true, seq: 1 });
+    // load 完成放行门闸后返回最新帧
+    av.session.loading = false;
+    const f = av.frame('aaa', 0);
+    assert.equal(f.buf, buf);
+    assert.equal(f.seq, 1);
+    av.session = null;
+    av.dispose();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -84,9 +84,13 @@ function jpegSize(buf) {
     try { await av.input('other', { t: 'reload' }); } catch (e) { denied = true; }
     if (!denied) throw new Error('其它账号不应能输入');
 
-    // reload 之后应还能继续出帧
-    await sleep(800);
-    const f2 = av.frame('smoke', 0);
+    // reload 之后应还能继续出帧（刷新期间导航门闸按「无变化」返回，等新文档 load 后放行）
+    let f2 = null;
+    for (const t1 = Date.now(); Date.now() - t1 < 15000;) {
+      const g = av.frame('smoke', 0);
+      if (g && g.buf) { f2 = g; break; }
+      await sleep(200);
+    }
     if (!f2 || !f2.buf) throw new Error('reload 之后没有新帧');
 
     console.log(JSON.stringify({

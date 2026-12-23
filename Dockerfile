@@ -13,8 +13,10 @@ FROM ${NODE_IMAGE}
 ARG APK_MIRROR=""
 # 时区：装 tzdata 并设 TZ，保证日志/定时任务（领取时间、重启计划）按北京时间走
 # chromium：面板「AI 页面」按需内嵌浏览器（不打开不占内存；每账号独立 profile）
+# font-noto-cjk：官方 AI 页面全是中文，Alpine 的 chromium 只带 Open Sans（无 CJK），
+#   不装中文字体时页面上所有中文都渲染成豆腐块
 RUN if [ -n "$APK_MIRROR" ]; then sed -i "s#dl-cdn.alpinelinux.org#$APK_MIRROR#g" /etc/apk/repositories; fi \
- && apk add --no-cache tzdata chromium \
+ && apk add --no-cache tzdata chromium font-noto-cjk \
  && rm -rf /var/cache/apk/*
 
 ENV TZ=Asia/Shanghai \

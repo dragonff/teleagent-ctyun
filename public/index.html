@@ -1381,7 +1381,7 @@ async function aiConnect() {
   const tag = $('ai-acct');
   if (tag) tag.textContent = (S && S.account && S.account.name) ? S.account.name : '';
   aiSetPill('p-warn', '启动中…');
-  aiMask(true, '正在启动独立浏览器（约 2–4 秒）…');
+  aiMask(true, '正在打开 AI 页面（约 3–5 秒）…');
   aiButtons();
   try {
     // 启动含「等调试端口 + 打开页面」，服务端最坏可到 30 秒级：单独放宽到 45 秒（其它写操作仍 15 秒）
@@ -1411,22 +1411,24 @@ function aiPoll() {
   clearTimeout(AI.timer); AI.timer = 0;
   if (!AI.running || !aiOpen()) return;
   if (document.hidden) { AI.timer = setTimeout(aiPoll, 800); return; }
-  const acctAt = ACCT;
+  const acctAt = ACCT, gen = AI.gen;
+  const alive = () => acctAt === ACCT && gen === AI.gen && AI.running && aiOpen();
+  const next = (ms) => { if (alive()) AI.timer = setTimeout(aiPoll, ms); };
   fetch(withAcct('/api/aiview/frame?seq=' + AI.seq), { cache: 'no-store', signal: timeoutSignal(15000) })
     .then(async (r) => {
-      if (acctAt !== ACCT || !AI.running || !aiOpen()) return;
+      if (!alive()) return;
       if (r.status === 401) { location.href = '/login'; return; }
       if (r.status === 204) {
         AI.fail = 0;
         const gap = AI.kick ? 20 : 140;
         AI.kick = false;
-        AI.timer = setTimeout(aiPoll, gap);
+        next(gap);
         return;
       }
       if (r.status === 200) {
         AI.fail = 0;
         const blob = await r.blob();
-        if (acctAt !== ACCT || !AI.running) return;
+        if (!alive()) return;
         const seq = parseInt(r.headers.get('x-frame-seq') || '', 10);
         if (Number.isFinite(seq)) AI.seq = seq;
         const w = parseInt(r.headers.get('x-view-w') || '', 10);
@@ -1435,28 +1437,44 @@ function aiPoll() {
         let objUrl = '';
         try { objUrl = URL.createObjectURL(blob); } catch (e) { objUrl = ''; }
         if (objUrl) {
+          // 先在离屏 Image 里解码完，再换可见 <img> 的 src：直接换 src 时大帧还没解码好，
+          // <img> 会短暂空一下（看起来像闪屏）
+          const pre = new Image();
+          pre.src = objUrl;
+          let done = false;
+          let fin = () => {};
+          const ready = new Promise((res) => {
+            fin = () => { if (!done) { done = true; res(); } };
+            if (typeof pre.decode === 'function') {
+              try { pre.decode().then(fin, fin); } catch (e) { fin(); }
+            } else { pre.onload = fin; pre.onerror = fin; }
+            setTimeout(fin, 150); // 极端环境兜底：不让解码等待卡住帧流
+          });
+          await ready;
+          if (!alive()) { try { URL.revokeObjectURL(objUrl); } catch (e) {} return; }
           const old = AI.url;
           AI.url = objUrl;
           const img = $('ai-shot');
           if (img) img.src = objUrl;
           if (old) setTimeout(() => { try { URL.revokeObjectURL(old); } catch (e) {} }, 1500);
+          aiMask(false);
         }
-        aiMask(false);
         const gap = AI.kick ? 20 : 40;
         AI.kick = false;
-        AI.timer = setTimeout(aiPoll, gap);
+        next(gap);
         return;
       }
       // 409：会话被闲置回收 / 服务端重启 / 被别的账号顶掉
       let j = {};
       try { j = await r.json(); } catch (e) {}
+      if (!alive()) return;
       AI.running = false;
       aiSetPill('p-off', '已断开');
       aiMask(true, '会话已断开（' + ((j && j.error) || '需重新连接') + '），点「连接」重新打开');
       aiButtons();
     })
     .catch(() => {
-      if (acctAt !== ACCT || !AI.running || !aiOpen()) return;
+      if (!alive()) return;
       AI.fail++;
       if (AI.fail > 20) {
         AI.running = false;
@@ -1466,7 +1484,7 @@ function aiPoll() {
         return;
       }
       AI.kick = false;
-      AI.timer = setTimeout(aiPoll, Math.min(2000, 200 * AI.fail));
+      next(Math.min(2000, 200 * AI.fail));
     });
 }
 (function aiBind() {
