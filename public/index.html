@@ -1257,11 +1257,13 @@ const AI_PERF = {
         el.hidden = !aiOpen();
         if (!el.hidden) {
           const p = AI_PERF, av = (s2, n) => (n ? (s2 / n).toFixed(1) : '-');
+          const cv0 = $('ai-shot');
           el.textContent = 'rAF ' + frames + 'fps | 长任务 ' + p.longTasks + ' (最近 ' + p.lastLong + 'ms)'
             + ' | 拉帧 ' + av(p.fetchSum, p.fetchN) + 'ms×' + p.fetchN
             + ' | 解码 ' + av(p.bmpSum, p.bmpN) + 'ms'
             + ' | 绘制 ' + av(p.drawSum, p.drawN) + 'ms'
-            + ' | ' + (p.bmpN ? (p.bytes / p.bmpN / 1024).toFixed(0) : '-') + 'KB/帧';
+            + ' | ' + (p.bmpN ? (p.bytes / p.bmpN / 1024).toFixed(0) : '-') + 'KB/帧'
+            + ' | 帧 ' + (AI.srcW || '-') + 'x' + (AI.srcH || '-') + '→画布 ' + (cv0 ? cv0.width + 'x' + cv0.height : '-');
           p.fetchSum = p.fetchN = p.bmpSum = p.bmpN = p.drawSum = p.drawN = p.bytes = 0;
         }
       }
@@ -1441,6 +1443,18 @@ function aiScale() {
     return w * dpr >= 1280 * 1.05 ? 2 : 1;
   } catch (e) { return 1; }
 }
+// 请求的帧宽度（物理像素）：显示区宽 × dpr × 1.4 超采样、取整到 160，夹在 [1280, 2560]。
+// 服务端照样以 2 倍密度栅格化保证字锐，但 screencast 按这个宽度输出——客户端解码量从
+// 2560×1720（实测 createImageBitmap ≈45ms/帧）降到 ≈1600×1075（≈16ms/帧），跟手很多。
+function aiFrameWidth() {
+  try {
+    const img = $('ai-shot');
+    const rect = img ? img.getBoundingClientRect() : null;
+    const w = rect && rect.width > 0 ? rect.width : 1280;
+    const dpr = Math.min(2, Number(window.devicePixelRatio) || 1);
+    return Math.max(1280, Math.min(2560, Math.round(w * dpr * 1.4 / 160) * 160));
+  } catch (e) { return 1280; }
+}
 async function aiConnect() {
   if (AI.busy) return;
   AI.busy = true;
@@ -1454,7 +1468,7 @@ async function aiConnect() {
   aiButtons();
   try {
     // 启动含「等调试端口 + 打开页面」，服务端最坏可到 30 秒级：单独放宽到 45 秒（其它写操作仍 15 秒）
-    const r = await post('/api/aiview/start?scale=' + aiScale(), undefined, 45000);
+    const r = await post('/api/aiview/start?scale=' + aiScale() + '&w=' + aiFrameWidth(), undefined, 45000);
     if (gen !== AI.gen) {
       // 启动期间切了账号或关闭了弹窗：结果作废；若服务端已起会话，按旧账号定向停掉，别留孤儿进程
       if (r && r.ok) {
@@ -1556,6 +1570,7 @@ function aiPoll() {
               const g = AI.ctx;
               const sw = (bmp && (bmp.width || bmp.naturalWidth)) || 0;
               const sh = (bmp && (bmp.height || bmp.naturalHeight)) || 0;
+              AI.srcW = sw; AI.srcH = sh;
               if (g && sw > 0 && sh > 0) {
                 let dw = sw, dh = sh;
                 const r2 = cv.getBoundingClientRect ? cv.getBoundingClientRect() : null;

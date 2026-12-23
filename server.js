@@ -666,7 +666,9 @@ const server = http.createServer(async (req, res) => {
       try {
         // scale=2：2 倍像素密度渲染（高分屏/大窗口更清晰），缺省 1 倍省资源
         const scale = parseInt(url.searchParams.get('scale'), 10) === 2 ? 2 : 1;
-        const st = await aiView.start(rt.id, rt.auth.jwt, { scale });
+        // w：客户端显示区所需的帧宽度（物理像素）。只决定 screencast 输出尺寸，不直接影响清晰度策略
+        const w = parseInt(url.searchParams.get('w'), 10);
+        const st = await aiView.start(rt.id, rt.auth.jwt, { scale, width: w });
         json(res, { ok: true, ...st });
       } catch (e) {
         log.error('AiView', `启动失败（${rt.id}）：${e.message}`);

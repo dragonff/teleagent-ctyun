@@ -216,3 +216,14 @@ test('AiView：页面持续出帧（动画/轮询）时门闸按兜底时长放�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AiView.frameSize：按显示区请求宽度下采样输出帧，夹在 [960, vw*scale]，缺省为满宽', () => {
+  const f = AiView.frameSize;
+  assert.deepEqual(f(1280, 860, 2), { w: 2560, h: 1720 });          // 没传宽度：满宽 2 倍
+  assert.deepEqual(f(1280, 860, 2, 1600), { w: 1600, h: 1075 });    // 客户端按显示区要 1600 宽
+  assert.deepEqual(f(1280, 860, 2, 9999), { w: 2560, h: 1720 });    // 超过上限：夹回 2560
+  assert.deepEqual(f(1280, 860, 2, 100), { w: 960, h: 645 });       // 过小：兜底 960
+  assert.deepEqual(f(1280, 860, 1, 1600), { w: 1280, h: 860 });     // scale=1 上限就是 1280
+  assert.deepEqual(f(1280, 860, 1), { w: 1280, h: 860 });
+  assert.deepEqual(f(1280, 860, 2, 'abc'), { w: 2560, h: 1720 });
+});
