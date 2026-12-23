@@ -538,6 +538,14 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
 @media(max-width:640px){
   .themebtn{font-size:10px;padding:4px 9px}
 }
+/* AI 页面：服务端 Chromium 截图流 + 输入转发 */
+.aicard .aiview{position:relative;width:100%;max-width:min(100%,calc(76vh * 1280 / 860));margin:8px auto 10px;
+  aspect-ratio:1280/860;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#0b0b12;outline:none}
+.aicard .aiview img{display:block;width:100%;height:100%;object-fit:contain;cursor:default;user-select:none;-webkit-user-drag:none;background:#0b0b12}
+.aicard .aiview textarea{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none;pointer-events:none}
+.aicard .aimask{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;
+  font-size:13px;color:#e6e1f5;background:rgba(9,7,18,.58);backdrop-filter:blur(2px)}
+.aicard .aimask[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -560,6 +568,7 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
 <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="5" r="1.7"/><circle cx="15" cy="5" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="19" r="1.7"/><circle cx="15" cy="19" r="1.7"/></symbol>
 <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M20 4c-8 0-14 4-14 11a5 5 0 0 0 5 5c7 0 9-8 9-16Z"/><path d="M4 20c3-6 8-9 13-11"/></symbol>
 <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></symbol>
+<symbol id="i-robot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9.5 13.5h.01M14.5 13.5h.01M9 17h6"/></symbol>
 </svg>
 <div id="wallpaper"><div class="wp" id="wp-a"></div><div class="wp" id="wp-b"></div></div>
 <div class="wrap">
@@ -585,6 +594,7 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
   <!-- 视图切换：概览 = 当前账号的运行态；设置 = 凭据 / 面板 / 推送 / 部署机 -->
   <div class="tabs" role="tablist" aria-label="视图切换">
     <button class="tab on" id="tab-dash" role="tab" aria-selected="true" aria-controls="view-dash">概览</button>
+    <button class="tab" id="tab-ai" role="tab" aria-selected="false" aria-controls="view-ai">AI 页面</button>
     <button class="tab" id="tab-set" role="tab" aria-selected="false" aria-controls="view-set">设置<span class="dot" id="set-dot" hidden></span></button>
   </div>
 
@@ -704,6 +714,25 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
     <h2><span><i class="ico"><svg class="ic"><use href="#i-doc"/></svg></i>活动日志</span></h2>
     <div id="logs"></div>
   </div>
+  </section>
+
+  <!-- AI 页面：服务端独立 Chromium（每账号独立资料），按需启动，闲置自动关闭 -->
+  <section id="view-ai" role="tabpanel" aria-labelledby="tab-ai" hidden>
+    <div class="card aicard">
+      <h2><span><i class="ico"><svg class="ic"><use href="#i-robot"/></svg></i>AI 页面<span class="acctag" id="ai-acct"></span></span><span id="ai-pill" class="pill p-off">未连接</span></h2>
+      <div class="sub" id="ai-msg">打开官方 AI 页面（agent.teleai.com.cn/teleagent）。每个账号用独立浏览器资料，互不串号；只在打开时占用资源，闲置约 5 分钟自动关闭。</div>
+      <div class="aiview" id="ai-wrap">
+        <img id="ai-shot" alt="AI 页面实时画面" draggable="false">
+        <textarea id="ai-ime" aria-label="页面文字输入" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+        <div class="aimask" id="ai-mask"><span id="ai-mask-txt">点击「连接」打开 AI 页面</span></div>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="ai-connect">连接</button>
+        <button class="btn" id="ai-reload" disabled>刷新页面</button>
+        <button class="btn" id="ai-disconnect" disabled>断开</button>
+      </div>
+      <div class="sub foot">画面是服务端浏览器的实时截图：点击画面后可直接打字（支持中文输入法），滚轮或单指拖动滚动、轻点点击。首次用某账号打开会弹官方「协议已更新」确认，勾选并点确认一次即可（记在该账号的浏览器资料里）。</div>
+    </div>
   </section>
 
   <!-- ============ 设置：和账号无关的配置集中在这里，不再跟账号卡混排 ============ -->
@@ -961,6 +990,8 @@ function setAcct(id) {
   ptRefreshReset();
   poll();
   loadLogs();
+  // 正停在 AI 页面时切账号：断开旧账号会话，用新账号重新打开（互不串号）
+  if (VIEW === 'ai') aiRestart();
 }
 
 // 壁纸轮换：与 MoviePilot 同款 TMDB 源。
@@ -1159,22 +1190,258 @@ $('acct-add').onclick = async () => {
 $('acct-close').onclick = () => shutModal($('acct-modal'));
 $('acct-manage').onclick = () => { renderAcctManage(); openModal($('acct-modal')); };
 
-// ---- 视图切换：概览 / 设置 ----
+// ================= AI 页面（服务端 Chromium 实时截图） =================
+// 后端 /api/aiview/*：start 启动当前账号的独立浏览器会话；frame 拉最新 JPEG（204=无变化）；
+// input 转发点击 / 滚轮 / 文本 / 控制键。离开页签或切账号即断开；服务端闲置 5 分钟也会自动关闭。
+const AI = {
+  running: false, busy: false, seq: 0, timer: 0, url: '', vw: 1280, vh: 860,
+  wheel: null, wheelTimer: 0, fail: 0,
+};
+function aiSetPill(cls, txt) {
+  const p = $('ai-pill');
+  if (p) { p.className = 'pill ' + cls; p.textContent = txt || ''; }
+}
+function aiMask(show, txt) {
+  const m = $('ai-mask'), t = $('ai-mask-txt');
+  if (!m) return;
+  if (txt != null && t) t.textContent = txt;
+  m.hidden = !show;
+}
+function aiButtons() {
+  const c = $('ai-connect'), r = $('ai-reload'), d = $('ai-disconnect');
+  if (c) c.disabled = !!AI.busy || AI.running;
+  if (r) r.disabled = !AI.running;
+  if (d) d.disabled = !AI.running;
+}
+function aiFreeUrl() {
+  if (AI.url) { try { URL.revokeObjectURL(AI.url); } catch (e) {} AI.url = ''; }
+}
+function aiPoint(clientX, clientY) {
+  const img = $('ai-shot');
+  if (!img) return { x: 0, y: 0 };
+  const rect = img.getBoundingClientRect();
+  const w = Math.max(1, rect.width), h = Math.max(1, rect.height);
+  const x = (clientX - rect.left) / w * AI.vw;
+  const y = (clientY - rect.top) / h * AI.vh;
+  return { x: Math.round(Math.max(0, Math.min(AI.vw - 1, x))), y: Math.round(Math.max(0, Math.min(AI.vh - 1, y))) };
+}
+function aiSend(action) {
+  return fetch(withAcct('/api/aiview/input'), {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(action), signal: timeoutSignal(15000),
+  }).then((r) => (r.ok ? r.json() : { ok: false })).catch(() => ({ ok: false }));
+}
+function aiFlushWheel() {
+  AI.wheelTimer = 0;
+  const w = AI.wheel;
+  AI.wheel = null;
+  if (!w || !AI.running) return;
+  aiSend({ t: 'wheel', x: w.x, y: w.y, dx: Math.round(w.dx), dy: Math.round(w.dy) });
+}
+function aiLeave() {
+  AI.running = false;
+  clearTimeout(AI.timer); AI.timer = 0;
+  clearTimeout(AI.wheelTimer); AI.wheelTimer = 0; AI.wheel = null;
+  aiFreeUrl();
+  const img = $('ai-shot');
+  if (img) img.removeAttribute('src');
+  fetch(withAcct('/api/aiview/stop'), { method: 'POST', keepalive: true }).catch(() => {});
+  aiSetPill('p-off', '未连接');
+  aiMask(true, '已断开，点「连接」重新打开');
+  aiButtons();
+}
+function aiRestart() {
+  if (VIEW !== 'ai') return;
+  AI.running = false;
+  clearTimeout(AI.timer); AI.timer = 0;
+  clearTimeout(AI.wheelTimer); AI.wheelTimer = 0; AI.wheel = null;
+  AI.busy = false;
+  aiFreeUrl();
+  const img = $('ai-shot');
+  if (img) img.removeAttribute('src');
+  aiConnect();
+}
+function aiEnter() {
+  const tag = $('ai-acct');
+  if (tag) tag.textContent = (S && S.account && S.account.name) ? S.account.name : '';
+  aiConnect();
+}
+async function aiConnect() {
+  if (AI.busy) return;
+  AI.busy = true;
+  clearTimeout(AI.timer); AI.timer = 0;
+  const tag = $('ai-acct');
+  if (tag) tag.textContent = (S && S.account && S.account.name) ? S.account.name : '';
+  aiSetPill('p-warn', '启动中…');
+  aiMask(true, '正在启动独立浏览器（约 2–4 秒）…');
+  aiButtons();
+  try {
+    const r = await post('/api/aiview/start');
+    if (!r || !r.ok) {
+      AI.running = false;
+      aiSetPill('p-err', '启动失败');
+      aiMask(true, '启动失败：' + ((r && r.error) || '未知错误'));
+      return;
+    }
+    AI.running = true; AI.seq = 0; AI.fail = 0;
+    aiSetPill('p-ok', '运行中');
+    aiPoll();
+  } finally {
+    AI.busy = false;
+    aiButtons();
+  }
+}
+function aiPoll() {
+  clearTimeout(AI.timer); AI.timer = 0;
+  if (!AI.running || VIEW !== 'ai') return;
+  if (document.hidden) { AI.timer = setTimeout(aiPoll, 800); return; }
+  const acctAt = ACCT;
+  fetch(withAcct('/api/aiview/frame?seq=' + AI.seq), { cache: 'no-store', signal: timeoutSignal(15000) })
+    .then(async (r) => {
+      if (acctAt !== ACCT || !AI.running || VIEW !== 'ai') return;
+      if (r.status === 401) { location.href = '/login'; return; }
+      if (r.status === 204) { AI.fail = 0; AI.timer = setTimeout(aiPoll, 180); return; }
+      if (r.status === 200) {
+        AI.fail = 0;
+        const blob = await r.blob();
+        if (acctAt !== ACCT || !AI.running) return;
+        const seq = parseInt(r.headers.get('x-frame-seq') || '', 10);
+        if (Number.isFinite(seq)) AI.seq = seq;
+        const w = parseInt(r.headers.get('x-view-w') || '', 10);
+        const h = parseInt(r.headers.get('x-view-h') || '', 10);
+        if (w > 0 && h > 0) { AI.vw = w; AI.vh = h; }
+        let objUrl = '';
+        try { objUrl = URL.createObjectURL(blob); } catch (e) { objUrl = ''; }
+        if (objUrl) {
+          const old = AI.url;
+          AI.url = objUrl;
+          const img = $('ai-shot');
+          if (img) img.src = objUrl;
+          if (old) setTimeout(() => { try { URL.revokeObjectURL(old); } catch (e) {} }, 1500);
+        }
+        aiMask(false);
+        AI.timer = setTimeout(aiPoll, 50);
+        return;
+      }
+      // 409：会话被闲置回收 / 服务端重启 / 被别的账号顶掉
+      let j = {};
+      try { j = await r.json(); } catch (e) {}
+      AI.running = false;
+      aiSetPill('p-off', '已断开');
+      aiMask(true, '会话已断开（' + ((j && j.error) || '需重新连接') + '），点「连接」重新打开');
+      aiButtons();
+    })
+    .catch(() => {
+      if (acctAt !== ACCT || !AI.running || VIEW !== 'ai') return;
+      AI.fail++;
+      if (AI.fail > 20) {
+        AI.running = false;
+        aiSetPill('p-err', '连接中断');
+        aiMask(true, '连接中断，点「连接」重试');
+        aiButtons();
+        return;
+      }
+      AI.timer = setTimeout(aiPoll, Math.min(2000, 200 * AI.fail));
+    });
+}
+(function aiBind() {
+  const img = $('ai-shot'), ime = $('ai-ime');
+  if (!img || !ime) return;
+  img.addEventListener('click', (e) => {
+    if (!AI.running) return;
+    const p = aiPoint(e.clientX, e.clientY);
+    aiSend({ t: 'click', x: p.x, y: p.y });
+    try { ime.focus({ preventScroll: true }); } catch (err) { try { ime.focus(); } catch (e2) {} }
+  });
+  img.addEventListener('contextmenu', (e) => e.preventDefault());
+  img.addEventListener('wheel', (e) => {
+    if (!AI.running) return;
+    e.preventDefault();
+    const p = aiPoint(e.clientX, e.clientY);
+    if (!AI.wheel) AI.wheel = { x: p.x, y: p.y, dx: 0, dy: 0 };
+    AI.wheel.x = p.x; AI.wheel.y = p.y;
+    AI.wheel.dx += e.deltaX; AI.wheel.dy += e.deltaY;
+    if (!AI.wheelTimer) AI.wheelTimer = setTimeout(aiFlushWheel, 50);
+  }, { passive: false });
+  // 触屏：单指拖动换算成滚轮，轻点当作点击
+  let touch = null;
+  img.addEventListener('touchstart', (e) => {
+    if (!AI.running || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    touch = { x0: t.clientX, y0: t.clientY, lx: t.clientX, ly: t.clientY, moved: 0 };
+  }, { passive: true });
+  img.addEventListener('touchmove', (e) => {
+    if (!touch || e.touches.length !== 1) return;
+    if (e.cancelable) e.preventDefault();
+    const t = e.touches[0];
+    const dx = t.clientX - touch.lx, dy = t.clientY - touch.ly;
+    touch.lx = t.clientX; touch.ly = t.clientY;
+    touch.moved += Math.abs(dx) + Math.abs(dy);
+    const p = aiPoint(touch.lx, touch.ly);
+    if (!AI.wheel) AI.wheel = { x: p.x, y: p.y, dx: 0, dy: 0 };
+    AI.wheel.x = p.x; AI.wheel.y = p.y;
+    AI.wheel.dx += -dx; AI.wheel.dy += -dy;
+    if (!AI.wheelTimer) AI.wheelTimer = setTimeout(aiFlushWheel, 50);
+  }, { passive: false });
+  img.addEventListener('touchend', () => {
+    if (!touch) return;
+    if (touch.moved < 10 && AI.running) {
+      const p = aiPoint(touch.lx, touch.ly);
+      aiSend({ t: 'click', x: p.x, y: p.y });
+      try { ime.focus({ preventScroll: true }); } catch (err) { try { ime.focus(); } catch (e2) {} }
+    }
+    touch = null;
+  });
+  const CTL = ['Enter', 'Backspace', 'Tab', 'Escape', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'];
+  let composing = false;
+  ime.addEventListener('compositionstart', () => { composing = true; });
+  ime.addEventListener('compositionend', (e) => {
+    composing = false;
+    const t = e.data || '';
+    ime.value = '';
+    if (t && AI.running) aiSend({ t: 'text', text: t });
+  });
+  ime.addEventListener('input', () => {
+    if (composing) return;
+    const v = ime.value;
+    ime.value = '';
+    if (v && AI.running) aiSend({ t: 'text', text: v });
+  });
+  ime.addEventListener('keydown', (e) => {
+    if (CTL.indexOf(e.key) >= 0) {
+      e.preventDefault();
+      if (AI.running) aiSend({ t: 'key', key: e.key });
+    }
+  });
+})();
+const aiBtnConnect = $('ai-connect');
+if (aiBtnConnect) aiBtnConnect.onclick = () => aiConnect();
+const aiBtnReload = $('ai-reload');
+if (aiBtnReload) aiBtnReload.onclick = () => { if (AI.running) aiSend({ t: 'reload' }); };
+const aiBtnDisconnect = $('ai-disconnect');
+if (aiBtnDisconnect) aiBtnDisconnect.onclick = () => { aiLeave(); toast('AI 页面已断开', true); };
+
+// ---- 视图切换：概览 / AI 页面 / 设置 ----
 // 概览只留「当前账号在跑什么」（保活 / 积分 / 电源）；
 // 凭据、面板密码、通知、部署机这些与账号无关或极少改的，统一收进设置。
 // 选择记在本地，刷新后仍停在同一页；默认概览。
-let VIEW = localStorage.getItem('ta-view') === 'set' ? 'set' : 'dash';
+let VIEW = localStorage.getItem('ta-view');
+if (VIEW !== 'set' && VIEW !== 'ai') VIEW = 'dash';
 function setView(v) {
-  if (v !== 'dash' && v !== 'set') v = 'dash';
+  if (v !== 'dash' && v !== 'set' && v !== 'ai') v = 'dash';
+  const prev = VIEW;
   VIEW = v;
   try { localStorage.setItem('ta-view', v); } catch (e) {}
-  [['dash', 'tab-dash', 'view-dash'], ['set', 'tab-set', 'view-set']].forEach(([k, tid, vid]) => {
+  [['dash', 'tab-dash', 'view-dash'], ['ai', 'tab-ai', 'view-ai'], ['set', 'tab-set', 'view-set']].forEach(([k, tid, vid]) => {
     const t = $(tid), s = $(vid);
     if (t) { t.classList.toggle('on', k === v); t.setAttribute('aria-selected', k === v ? 'true' : 'false'); }
     if (s) s.hidden = k !== v;
   });
+  if (prev === 'ai' && v !== 'ai') aiLeave();
+  if (v === 'ai') aiEnter();
 }
 $('tab-dash').onclick = () => setView('dash');
+$('tab-ai').onclick = () => setView('ai');
 $('tab-set').onclick = () => setView('set');
 setView(VIEW);
 

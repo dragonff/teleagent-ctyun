@@ -1005,3 +1005,65 @@ test('页脚项目地址：链接指向公开仓库并安全地新窗口打开',
   assert.match(rel, /noreferrer/);
   dom.window.close();
 });
+
+// AI 页面页签：进入后启动会话并渲染实时画面；离开页签会断开（省资源）
+test('AI 页面页签：进入后启动会话、渲染画面并转发输入，离开页签会断开', async () => {
+  const dom = await boot();
+  const win = dom.window, doc = win.document;
+  // jsdom 默认 document.hidden=true（visibilityState=prerender）；真实可见浏览器是 false
+  Object.defineProperty(doc, 'hidden', { configurable: true, get: () => false });
+  const calls = [];
+  let frameN = 0;
+  win.URL.createObjectURL = () => 'blob:mock-frame';
+  win.URL.revokeObjectURL = () => {};
+  win.fetch = async (url, opt) => {
+    const u = String(url);
+    const method = (opt && opt.method) || 'GET';
+    calls.push(method + ' ' + u);
+    if (u.includes('/api/aiview/start')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, running: true, acct: 'aaa' }), headers: new Map() };
+    }
+    if (u.includes('/api/aiview/frame')) {
+      if (u.includes('seq=1')) return { ok: false, status: 204, json: async () => ({}), headers: new Map() };
+      frameN++;
+      return {
+        ok: true, status: 200,
+        blob: async () => ({ size: 3 }),
+        headers: new Map([['x-frame-seq', '1'], ['x-view-w', '1280'], ['x-view-h', '860']]),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }), headers: new Map() };
+  };
+
+  doc.getElementById('tab-ai').click();
+  await wait(400);
+  assert.equal(doc.getElementById('view-ai').hidden, false, 'AI 页面应显示');
+  assert.equal(doc.getElementById('view-dash').hidden, true, '概览应隐藏');
+  assert.match(doc.getElementById('ai-pill').textContent, /运行中/);
+  assert.equal(doc.getElementById('ai-mask').hidden, true, '收到首帧后遮罩应隐藏');
+  assert.ok(frameN >= 1, '应至少拉取到一帧画面');
+  assert.ok(calls.some((c) => c.includes('/api/aiview/start')), '进入页签应调用 start');
+  const frameCall = calls.find((c) => c.includes('/api/aiview/frame'));
+  assert.ok(frameCall && /acct=/.test(frameCall), '拉帧请求应带账号参数');
+
+  // 后续帧返回 204（无变化），避免后续轮询走 blob 分支
+  const baseFetch = win.fetch;
+  win.fetch = async (url, opt) => {
+    const u = String(url);
+    calls.push(((opt && opt.method) || 'GET') + ' ' + u);
+    if (u.includes('/api/aiview/frame')) return { ok: false, status: 204, json: async () => ({}), headers: new Map() };
+    return baseFetch(url, opt);
+  };
+
+  // 点击画面 → 转发 input
+  doc.getElementById('ai-shot').dispatchEvent(new win.MouseEvent('click', { clientX: 10, clientY: 10, bubbles: true }));
+  await wait(50);
+  assert.ok(calls.some((c) => c.includes('/api/aiview/input')), '点击画面应转发输入事件');
+
+  // 离开页签 → 断开并通知服务端 stop
+  doc.getElementById('tab-dash').click();
+  await wait(50);
+  assert.equal(doc.getElementById('view-ai').hidden, true, '离开后 AI 页面应隐藏');
+  assert.ok(calls.some((c) => c.includes('POST /api/aiview/stop')), '离开页签应通知服务端关闭浏览器');
+  dom.window.close();
+});

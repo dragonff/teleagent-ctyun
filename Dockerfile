@@ -9,8 +9,13 @@
 ARG NODE_IMAGE=docker.m.daocloud.io/library/node:22-alpine
 FROM ${NODE_IMAGE}
 
+# APK_MIRROR：可选（如 mirrors.aliyun.com）；内网构建机连不上官方源时用 --build-arg 换源
+ARG APK_MIRROR=""
 # 时区：装 tzdata 并设 TZ，保证日志/定时任务（领取时间、重启计划）按北京时间走
-RUN apk add --no-cache tzdata
+# chromium：面板「AI 页面」按需内嵌浏览器（不打开不占内存；每账号独立 profile）
+RUN if [ -n "$APK_MIRROR" ]; then sed -i "s#dl-cdn.alpinelinux.org#$APK_MIRROR#g" /etc/apk/repositories; fi \
+ && apk add --no-cache tzdata chromium \
+ && rm -rf /var/cache/apk/*
 
 ENV TZ=Asia/Shanghai \
     NODE_ENV=production \

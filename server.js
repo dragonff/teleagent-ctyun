@@ -22,6 +22,7 @@ const AccountRuntime = require('./lib/runtime');
 const SysMon = require('./lib/sysmon');
 const AppVersion = require('./lib/version');
 const Wallpaper = require('./lib/wallpaper');
+const AiView = require('./lib/aiview');
 const { normalizePoints, normalizeKeepalive, normalizeNotify, normalizeNotifyEvents, normalizePlan, NOTIFY_RE, normHttpUrl, TIME_RE } = require('./lib/settings');
 const { deepMerge } = require('./lib/deepmerge');
 const { createGate } = require('./lib/gate');
@@ -42,6 +43,8 @@ const notifier = new Notifier(gcfg, log, { statePath: path.join(DATA_DIR, 'notif
 const sysmon = new SysMon(DATA_DIR);
 // 面板背景：TMDB 热门电影剧照，与 MoviePilot 同一套源（key 走 TA_TMDB_KEY 环境变量）
 const wallpaper = new Wallpaper({ log });
+// AI 页面：按需启动的服务端 Chromium（每账号独立 profile，闲置自动回收，不打开不占内存）
+const aiView = new AiView({ dataDir: DATA_DIR, log });
 
 // 领取：全局串行 + 最小间隔 60s（多账号集中打接口会被平台按 IP 风控）
 const claimGate = createGate(60 * 1000);
@@ -550,7 +553,10 @@ const server = http.createServer(async (req, res) => {
         if (rt) {
           rt.enabled = on;
           if (on) rt.boot().catch((e) => log.error('Accounts', `账号启动失败: ${e.message}`));
-          else rt.stop();
+          else {
+            rt.stop();
+            aiView.stopIf(id, '账号已停用').catch(() => {});
+          }
         }
         return json(res, { ok: true, accounts: accountSummaries() });
       }
@@ -566,6 +572,7 @@ const server = http.createServer(async (req, res) => {
         rt.stop();
         runtimes.delete(id);
       }
+      aiView.dropAccount(id).catch(() => {});
       const meta = accounts.remove(id);
       return json(res, { ok: true, account: meta, warning: meta.warning || null, accounts: accountSummaries() });
     }
@@ -651,6 +658,58 @@ const server = http.createServer(async (req, res) => {
         json(res, { ok: false, error: publicError(e) }, 500);
       }
       return;
+    }
+    // ---------- AI 页面（服务端 Chromium，按需启动，单实例，闲置自动关闭） ----------
+    if (req.method === 'POST' && url.pathname === '/api/aiview/start') {
+      const rt = needAcct(url, res);
+      if (!rt) return;
+      try {
+        const st = await aiView.start(rt.id, rt.auth.jwt);
+        json(res, { ok: true, ...st });
+      } catch (e) {
+        log.error('AiView', `启动失败（${rt.id}）：${e.message}`);
+        json(res, { ok: false, error: publicError(e) }, 500);
+      }
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/aiview/stop') {
+      try { await aiView.stop('面板断开'); } catch { /* ignore */ }
+      return json(res, { ok: true });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/aiview/frame') {
+      const id = String(url.searchParams.get('acct') || '').trim().toLowerCase();
+      const seqRaw = parseInt(url.searchParams.get('seq'), 10);
+      const f = aiView.frame(id, Number.isFinite(seqRaw) ? seqRaw : null);
+      if (f.same) {
+        res.writeHead(204, { 'cache-control': 'no-store' });
+        res.end();
+        return;
+      }
+      if (!f.buf) {
+        const st = aiView.status();
+        return json(res, { ok: false, error: st.error || 'AI 页面会话未运行', running: st.running, acct: st.acct }, 409);
+      }
+      res.writeHead(200, {
+        'content-type': 'image/jpeg',
+        'content-length': f.buf.length,
+        'cache-control': 'no-store',
+        'x-frame-seq': String(f.seq),
+        'x-view-w': String(f.vw),
+        'x-view-h': String(f.vh),
+      });
+      res.end(f.buf);
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/aiview/input') {
+      const id = String(url.searchParams.get('acct') || '').trim().toLowerCase();
+      const rt = id ? runtimeFor(id) : acctFrom(url);
+      if (!rt) return json(res, { ok: false, error: '账号不存在' }, 404);
+      const body = await readJson(req);
+      try {
+        return json(res, await aiView.input(rt.id, body));
+      } catch (e) {
+        return json(res, { ok: false, error: publicError(e) }, 409);
+      }
     }
     if (req.method === 'POST' && url.pathname === '/api/power/platform-rebuild') {
       const confirmWord = String(url.searchParams.get('confirm') || '');
@@ -780,6 +839,7 @@ const server = http.createServer(async (req, res) => {
       if (!rt) return;
       const r = await rt.auth.clearLogin();
       rt.pause();
+      aiView.stopIf(rt.id, '已退出登录').catch(() => {});
       json(res, r);
       return;
     }
@@ -1150,6 +1210,7 @@ function shutdown(sig) {
   for (const rt of runtimes.values()) {
     try { rt.stop(); } catch { /* 未启动 */ }
   }
+  try { aiView.dispose(); } catch { /* 未启动 */ }
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();
 }
