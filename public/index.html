@@ -547,7 +547,10 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
 .aibox .aihead .ico{width:24px;height:24px;flex:none;margin:0 1px 0 0;
   background:linear-gradient(145deg,#a855f7,#7c3aed)}
 .aibox .aihead .acctag{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40%}
-.aibox .aiview{position:relative;width:100%;max-width:min(100%,calc((100vh - 230px) * 1280 / 860));margin:8px auto 10px;
+.aibox .aichips{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 4px;min-width:0}
+.aibox .aichips:empty{display:none}
+.aibox .aichips .chip{padding:4px 9px;font-size:11px}
+.aibox .aiview{position:relative;width:100%;max-width:min(100%,calc((100vh - 270px) * 1280 / 860));margin:8px auto 10px;
   aspect-ratio:1280/860;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#0b0b12;outline:none}
 .aibox .aiview img{display:block;width:100%;height:100%;object-fit:contain;cursor:default;user-select:none;-webkit-user-drag:none;background:#0b0b12}
 .aibox .aiview textarea{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none;pointer-events:none}
@@ -937,9 +940,10 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
       <span id="ai-pill" class="pill p-off">未连接</span>
       <button class="btn" id="ai-close">关闭</button>
     </div>
-    <div class="sub" id="ai-msg">打开官方 AI 页面（agent.teleai.com.cn/teleagent）。每个账号用独立浏览器资料，互不串号；只在打开时占用资源，闲置约 5 分钟自动关闭。</div>
+    <div class="sub" id="ai-msg">打开官方 AI 页面（agent.teleai.com.cn/teleagent）。每个账号用独立浏览器资料，互不串号；只在打开时占用资源，闲置约 5 分钟自动关闭。点下方账号标签会<b>自动关闭本弹窗并切换账号</b>。</div>
+    <div class="aichips" id="ai-chips" role="tablist" aria-label="切换账号（点击其它账号会自动关闭弹窗并切换）"></div>
     <div class="aiview" id="ai-wrap">
-      <img id="ai-shot" alt="AI 页面实时画面" draggable="false">
+      <img id="ai-shot" alt="AI 页面实时画面" draggable="false" decoding="async">
       <textarea id="ai-ime" aria-label="页面文字输入" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
       <div class="aimask" id="ai-mask"><span id="ai-mask-txt">正在打开 AI 页面…</span></div>
     </div>
@@ -1147,6 +1151,27 @@ function resetOverview() {
 // 顶部账号芯片：绿点=登录有效且保活正常，红点=登录失效或保活异常，黄点=启动中/自愈中，灰点=已停用
 // 只看 auth_ok 是不够的：平台封禁、实例拉不起来时 JWT 依然有效，只显示绿点会让人以为一切正常，
 // 而卡片上同时挂着「异常」徽章 —— 两处口径必须一致。
+// 账号芯片模板：顶部账号栏与 AI 弹窗内共用（同一份状态、同一套配色）
+function acctChipHtml(a) {
+  // 保活被用户主动关掉（enabled=false / state=off）不算异常，别把「我关了」画成「坏了」
+  const kaOn = a.keepalive_enabled !== false;
+  const kaErr = kaOn && a.keepalive_state === 'error';
+  const kaBusy = kaOn && (a.keepalive_state === 'starting' || a.keepalive_state === 'healing');
+  const st = !a.enabled ? 'off' : (!a.auth_ok || kaErr ? 'err' : (kaBusy ? 'warn' : 'ok'));
+  // 悬浮说明：不切账号也能看到各账号的余额 / 今日消耗 / 最近到期，以及为什么是红点
+  const tip = [
+    a.balance != null ? `余额 ${a.balance}` : '',
+    a.used_today != null ? `今日消耗 ${fmtNum(a.used_today)}` : '',
+    a.expiring_total ? `${shortDate(a.expiring_date)} 到期 ${fmtNum(a.expiring_total)}` : '',
+    a.enabled && !a.auth_ok ? '登录已失效' : '',
+    kaErr ? `保活异常${a.keepalive_error ? '：' + String(a.keepalive_error).slice(0, 60) : ''}` : '',
+    kaBusy ? (a.keepalive_state === 'healing' ? '自愈中' : '启动中') : '',
+  ].filter(Boolean).join(' · ');
+  return `<div class="chip ${a.id === ACCT ? 'on' : ''}" data-id="${a.id}" role="tab" tabindex="0"`
+    + ` aria-selected="${a.id === ACCT}"${tip ? ` title="${esc(tip)}"` : ''}>`
+    + `<span class="st ${st}"></span>${esc(a.name)}${a.enabled ? '' : '（停用）'}`
+    + '</div>';
+}
 function renderAcctBar() {
   const list = (S && S.accounts) || [];
   // 3 秒轮询会反复调用；内容没变时别重建 DOM，否则每轮都把键盘焦点和 title 气泡清掉
@@ -1155,33 +1180,28 @@ function renderAcctBar() {
     a.keepalive_state, a.keepalive_error, a.keepalive_enabled])]);
   if (sig === ACCT_BAR_SIG) return;
   ACCT_BAR_SIG = sig;
-  $('acct-chips').innerHTML = list.map((a) => {
-    // 保活被用户主动关掉（enabled=false / state=off）不算异常，别把「我关了」画成「坏了」
-    const kaOn = a.keepalive_enabled !== false;
-    const kaErr = kaOn && a.keepalive_state === 'error';
-    const kaBusy = kaOn && (a.keepalive_state === 'starting' || a.keepalive_state === 'healing');
-    const st = !a.enabled ? 'off' : (!a.auth_ok || kaErr ? 'err' : (kaBusy ? 'warn' : 'ok'));
-    // 悬浮说明：不切账号也能看到各账号的余额 / 今日消耗 / 最近到期，以及为什么是红点
-    const tip = [
-      a.balance != null ? `余额 ${a.balance}` : '',
-      a.used_today != null ? `今日消耗 ${fmtNum(a.used_today)}` : '',
-      a.expiring_total ? `${shortDate(a.expiring_date)} 到期 ${fmtNum(a.expiring_total)}` : '',
-      a.enabled && !a.auth_ok ? '登录已失效' : '',
-      kaErr ? `保活异常${a.keepalive_error ? '：' + String(a.keepalive_error).slice(0, 60) : ''}` : '',
-      kaBusy ? (a.keepalive_state === 'healing' ? '自愈中' : '启动中') : '',
-    ].filter(Boolean).join(' · ');
-    return `<div class="chip ${a.id === ACCT ? 'on' : ''}" data-id="${a.id}" role="tab" tabindex="0"`
-      + ` aria-selected="${a.id === ACCT}"${tip ? ` title="${esc(tip)}"` : ''}>`
-      + `<span class="st ${st}"></span>${esc(a.name)}${a.enabled ? '' : '（停用）'}`
-      + '</div>';
-  }).join('') || '<span class="sub" style="margin:0">还没有账号</span>';
+  const html = list.map(acctChipHtml).join('');
+  $('acct-chips').innerHTML = html || '<span class="sub" style="margin:0">还没有账号</span>';
+  const aiChips = $('ai-chips');
+  if (aiChips) aiChips.innerHTML = html;
   $('acct-empty').style.display = list.length ? 'none' : 'block';
-  $('acct-chips').querySelectorAll('.chip').forEach((el) => {
-    const pick = () => { if (el.dataset.id !== ACCT) setAcct(el.dataset.id); };
+  const bind = (el, pick) => {
     el.onclick = pick;
-    // 芯片是可点击的 div：补键盘操作，否则只能鼠标切账号
+    // 芯片是可点击的 div：补键盘操作，否则只能鼠标/触摸切账号
     el.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
+    });
+  };
+  $('acct-chips').querySelectorAll('.chip').forEach((el) => {
+    bind(el, () => { if (el.dataset.id !== ACCT) setAcct(el.dataset.id); });
+  });
+  if (aiChips) aiChips.querySelectorAll('.chip').forEach((el) => {
+    // 弹窗里点其它账号：自动关闭弹窗（并停掉当前账号的 Chromium），再切过去
+    bind(el, () => {
+      const id = el.dataset.id;
+      if (!id || id === ACCT) return;
+      aiClose();
+      setAcct(id);
     });
   });
 }
@@ -1208,6 +1228,7 @@ $('acct-manage').onclick = () => { renderAcctManage(); openModal($('acct-modal')
 const AI = {
   running: false, busy: false, gen: 0, seq: 0, timer: 0, url: '', vw: 1280, vh: 860,
   wheel: null, wheelTimer: 0, fail: 0,
+  q: [], qBusy: false, kick: false,
 };
 function aiSetPill(cls, txt) {
   const p = $('ai-pill');
@@ -1237,11 +1258,59 @@ function aiPoint(clientX, clientY) {
   const y = (clientY - rect.top) / h * AI.vh;
   return { x: Math.round(Math.max(0, Math.min(AI.vw - 1, x))), y: Math.round(Math.max(0, Math.min(AI.vh - 1, y))) };
 }
-function aiSend(action) {
+function aiSendRaw(action) {
   return fetch(withAcct('/api/aiview/input'), {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(action), signal: timeoutSignal(15000),
+    body: JSON.stringify(action), signal: timeoutSignal(8000),
   }).then((r) => (r.ok ? r.json() : { ok: false })).catch(() => ({ ok: false }));
+}
+// 输入排队（单飞 + 连续文字合并）：逐字并发 fetch 会争主线程、乱序，还让每字一个 HTTP 往返；
+// 串行后顺序确定、请求数大减，每个动作完成立刻催一帧，回显更跟手。
+function aiPump() {
+  if (AI.qBusy || !AI.running) return;
+  const a = AI.q.shift();
+  if (!a) return;
+  const gen = AI.gen;
+  AI.qBusy = true;
+  aiSendRaw(a).then((r) => {
+    if (gen !== AI.gen) return;
+    if (r && r.ok) aiKick();
+    else AI.q.length = 0; // 输入被拒（多半会话已断）：清积压，别继续追着发
+  }).catch(() => {}).finally(() => {
+    if (gen !== AI.gen) return; // 会话已换/断开：别动新会话的队列状态
+    AI.qBusy = false;
+    if (AI.running && AI.q.length) aiPump();
+  });
+}
+function aiSend(action) {
+  if (!AI.running || !action) return Promise.resolve({ ok: false });
+  const q = AI.q;
+  if (action.t === 'text') {
+    const txt = String(action.text == null ? '' : action.text);
+    if (!txt) return Promise.resolve({ ok: true });
+    const tail = q.length ? q[q.length - 1] : null;
+    if (tail && tail.t === 'text' && (tail.text.length + txt.length) <= 1500) {
+      tail.text += txt;
+      aiPump();
+      return Promise.resolve({ ok: true });
+    }
+    q.push({ t: 'text', text: txt });
+  } else {
+    q.push(action);
+  }
+  if (q.length > 200) q.splice(0, q.length - 200);
+  aiPump();
+  return Promise.resolve({ ok: true });
+}
+// 输入送达后立刻拉帧：别干等 204 退避的 140ms，回显能快一截
+function aiKick() {
+  if (!AI.running || !aiOpen() || document.hidden) return;
+  if (AI.timer) {
+    clearTimeout(AI.timer);
+    AI.timer = setTimeout(aiPoll, 25);
+  } else {
+    AI.kick = true; // 当前有帧请求在飞：等它回来时用短间隔续下一轮
+  }
 }
 function aiFlushWheel() {
   AI.wheelTimer = 0;
@@ -1263,6 +1332,7 @@ function aiLeave() {
   AI.gen++; AI.running = false; AI.busy = false;
   clearTimeout(AI.timer); AI.timer = 0;
   clearTimeout(AI.wheelTimer); AI.wheelTimer = 0; AI.wheel = null;
+  AI.q = []; AI.qBusy = false; AI.kick = false;
   aiFreeUrl();
   const img = $('ai-shot');
   if (img) img.removeAttribute('src');
@@ -1276,6 +1346,7 @@ function aiRestart() {
   AI.running = false;
   clearTimeout(AI.timer); AI.timer = 0;
   clearTimeout(AI.wheelTimer); AI.wheelTimer = 0; AI.wheel = null;
+  AI.q = []; AI.qBusy = false; AI.kick = false;
   AI.gen++; AI.busy = false;
   aiFreeUrl();
   const img = $('ai-shot');
@@ -1328,7 +1399,8 @@ async function aiConnect() {
       aiMask(true, '启动失败：' + ((r && r.error) || '未知错误'));
       return;
     }
-    AI.running = true; AI.seq = 0; AI.fail = 0;
+    AI.running = true; AI.seq = 0; AI.fail = 0; AI.kick = false;
+    AI.q = []; AI.qBusy = false;
     aiSetPill('p-ok', '运行中');
     aiPoll();
   } finally {
@@ -1344,7 +1416,13 @@ function aiPoll() {
     .then(async (r) => {
       if (acctAt !== ACCT || !AI.running || !aiOpen()) return;
       if (r.status === 401) { location.href = '/login'; return; }
-      if (r.status === 204) { AI.fail = 0; AI.timer = setTimeout(aiPoll, 180); return; }
+      if (r.status === 204) {
+        AI.fail = 0;
+        const gap = AI.kick ? 20 : 140;
+        AI.kick = false;
+        AI.timer = setTimeout(aiPoll, gap);
+        return;
+      }
       if (r.status === 200) {
         AI.fail = 0;
         const blob = await r.blob();
@@ -1364,7 +1442,9 @@ function aiPoll() {
           if (old) setTimeout(() => { try { URL.revokeObjectURL(old); } catch (e) {} }, 1500);
         }
         aiMask(false);
-        AI.timer = setTimeout(aiPoll, 50);
+        const gap = AI.kick ? 20 : 40;
+        AI.kick = false;
+        AI.timer = setTimeout(aiPoll, gap);
         return;
       }
       // 409：会话被闲置回收 / 服务端重启 / 被别的账号顶掉
@@ -1385,6 +1465,7 @@ function aiPoll() {
         aiButtons();
         return;
       }
+      AI.kick = false;
       AI.timer = setTimeout(aiPoll, Math.min(2000, 200 * AI.fail));
     });
 }
@@ -1445,7 +1526,7 @@ function aiPoll() {
   ime.addEventListener('compositionstart', () => { composing = true; });
   ime.addEventListener('compositionend', (e) => {
     composing = false;
-    const t = e.data || '';
+    const t = e.data || ime.value || '';
     ime.value = '';
     if (t && AI.running) aiSend({ t: 'text', text: t });
   });

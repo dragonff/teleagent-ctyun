@@ -1113,3 +1113,89 @@ test('AI 页面触屏：轻点只转发一次点击，pagehide 会通知服务�
   assert.ok(calls.some((c) => c.m === 'POST' && c.u.includes('/api/aiview/stop') && /acct=/.test(c.u)), 'pagehide 应通知服务端断开');
   dom.window.close();
 });
+
+// AI 弹窗里点其它账号：自动关闭弹窗（并停掉旧账号会话）再切换账号，不用先手动关弹窗
+test('AI 页面弹窗：点账号标签自动关闭弹窗并切换账号', async () => {
+  const dom = await boot();
+  const win = dom.window, doc = win.document;
+  Object.defineProperty(doc, 'hidden', { configurable: true, get: () => false });
+  const calls = [];
+  const baseFetch = win.fetch;
+  win.URL.createObjectURL = () => 'blob:mock-frame';
+  win.URL.revokeObjectURL = () => {};
+  win.fetch = async (url, opt) => {
+    const u = String(url);
+    const method = (opt && opt.method) || 'GET';
+    calls.push(method + ' ' + u);
+    if (u.includes('/api/aiview/start')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, running: true, acct: 'aaa' }), headers: new Map() };
+    }
+    if (u.includes('/api/aiview/frame')) {
+      return { ok: false, status: 204, json: async () => ({}), headers: new Map() };
+    }
+    if (u.includes('/api/aiview/')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true }), headers: new Map() };
+    }
+    return baseFetch(url, opt);
+  };
+
+  doc.getElementById('ka-ai').click();
+  await wait(250);
+  assert.ok(doc.getElementById('ai-modal').classList.contains('on'), 'AI 弹窗应打开');
+  const chipB = doc.querySelector('#ai-chips .chip[data-id="bbb"]');
+  assert.ok(chipB, '弹窗里应渲染全部账号标签');
+  assert.ok(doc.querySelector('#ai-chips .chip.on[data-id="aaa"]'), '当前账号标签应高亮');
+
+  chipB.click();
+  await wait(150);
+  assert.equal(doc.getElementById('ai-modal').classList.contains('on'), false, '点其它账号应自动关闭弹窗');
+  assert.equal(win.localStorage.getItem('ta-acct'), 'bbb', '应切到点击的账号');
+  assert.ok(calls.some((c) => c.includes('/api/aiview/stop') && /acct=aaa/.test(c)), '应通知服务端停掉旧账号会话');
+  assert.ok(calls.some((c) => c.includes('/api/status') && /acct=bbb/.test(c)), '切换后应拉新账号状态');
+  dom.window.close();
+});
+
+// 复制粘贴/连打多字：输入串行发送、连续文字合并，不并发、不乱序
+test('AI 页面输入：串行排队并按序送达，连续文字合并成一条', async () => {
+  const dom = await boot();
+  const win = dom.window, doc = win.document;
+  Object.defineProperty(doc, 'hidden', { configurable: true, get: () => false });
+  const inputCalls = [];
+  let releaseFirst = null;
+  win.URL.createObjectURL = () => 'blob:mock-frame';
+  win.URL.revokeObjectURL = () => {};
+  win.fetch = async (url, opt) => {
+    const u = String(url);
+    if (u.includes('/api/aiview/start')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, running: true }), headers: new Map() };
+    }
+    if (u.includes('/api/aiview/frame')) {
+      return { ok: false, status: 204, json: async () => ({}), headers: new Map() };
+    }
+    if (u.includes('/api/aiview/input')) {
+      const body = JSON.parse((opt && opt.body) || '{}');
+      inputCalls.push(body);
+      if (inputCalls.length === 1) {
+        await new Promise((res) => { releaseFirst = res; });
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }), headers: new Map() };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }), headers: new Map() };
+  };
+
+  doc.getElementById('ka-ai').click();
+  await wait(250);
+  const ime = doc.getElementById('ai-ime');
+  const type = (v) => { ime.value = v; ime.dispatchEvent(new win.Event('input', { bubbles: true })); };
+  type('a');
+  type('b');
+  type('c');
+  await wait(30);
+  assert.equal(inputCalls.length, 1, '前一条未返回时不应并发发送后续输入');
+  assert.deepEqual(inputCalls[0], { t: 'text', text: 'a' });
+  releaseFirst();
+  await wait(40);
+  assert.equal(inputCalls.length, 2, '待发文字应合并成一条再发');
+  assert.deepEqual(inputCalls[1], { t: 'text', text: 'bc' }, '顺序不能乱、连续文字要合并');
+  dom.window.close();
+});
