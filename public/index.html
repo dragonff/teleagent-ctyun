@@ -1322,12 +1322,22 @@ function aiBlankFrame(im) {
     return white >= W * H - 1;
   } catch (e) { return false; }
 }
+// 取 2D 上下文并缓存：必须始终用同一组属性创建（alpha:false + desynchronized）。
+// 若先被不传属性的 getContext('2d')（例如首帧到达前就断开/重连走到 aiClearShot）创建了默认上下文，
+// 之后带属性的调用仍返回旧上下文，v2.2.73 的低延迟/不透明合成优化会悄悄失效。
+function aiCtx() {
+  const cv = $('ai-shot');
+  if (!cv || !cv.getContext) return null;
+  if (!AI.ctx || AI.ctx.canvas !== cv) {
+    AI.ctx = cv.getContext('2d', { alpha: false, desynchronized: true }) || null;
+  }
+  return AI.ctx;
+}
 // 清空画布（断开/换号时别留上一个账号的画面）
 function aiClearShot() {
-  const cv = $('ai-shot');
   try {
-    const g = cv && cv.getContext ? cv.getContext('2d') : null;
-    if (g) g.clearRect(0, 0, cv.width, cv.height);
+    const g = aiCtx();
+    if (g) g.clearRect(0, 0, g.canvas.width, g.canvas.height);
   } catch (e) { /* ignore */ }
 }
 function aiSendRaw(action) {
@@ -1564,10 +1574,7 @@ function aiPoll() {
             AI.checkBlank = false;
             try {
               const cv = $('ai-shot');
-              if (!AI.ctx || AI.ctx.canvas !== cv) {
-                AI.ctx = cv && cv.getContext ? (cv.getContext('2d', { alpha: false, desynchronized: true }) || null) : null;
-              }
-              const g = AI.ctx;
+              const g = aiCtx();
               const sw = (bmp && (bmp.width || bmp.naturalWidth)) || 0;
               const sh = (bmp && (bmp.height || bmp.naturalHeight)) || 0;
               AI.srcW = sw; AI.srcH = sh;
