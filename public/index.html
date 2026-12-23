@@ -33,6 +33,11 @@ body{
   min-height:100vh;padding:18px;
 }
 .wrap{max-width:1120px;margin:0 auto}
+/* 页脚：内容最底部左侧的项目地址，随主题变量变色 */
+.projfoot{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:18px 0 2px;padding-top:12px;
+  border-top:1px solid var(--line);font-size:11px;color:var(--dim)}
+.projfoot a{color:var(--primary2);font-weight:600;text-decoration:none;overflow-wrap:anywhere}
+.projfoot a:hover{text-decoration:underline}
 /* 顶栏：仿 MoviePilot 的玻璃 app bar */
 .appbar{display:flex;align-items:center;gap:12px;padding:2px 0 12px;margin-bottom:13px;border-bottom:1px solid var(--line)}
 .logo{width:40px;height:40px;border-radius:12px;flex:none;display:grid;place-items:center;overflow:hidden;
@@ -872,6 +877,11 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
       </div>
     </div>
   </section>
+
+  <footer class="projfoot">
+    <span>项目地址</span>
+    <a href="https://github.com/dragonff/teleagent-ctyun" target="_blank" rel="noopener noreferrer">github.com/dragonff/teleagent-ctyun</a>
+  </footer>
 </div>
 
 <div class="modal" id="confirm" role="dialog" aria-modal="true" aria-labelledby="cf-title">

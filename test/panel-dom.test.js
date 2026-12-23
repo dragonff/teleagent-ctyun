@@ -989,3 +989,19 @@ test('设置黄点：新渠道配好不因旧企微字段残留误报，残缺�
   assert.equal(doc.getElementById('set-dot').hidden, true, 'Bark 已配好，不应亮黄点');
   dom.window.close();
 });
+
+// 页脚项目地址：左下角页脚应指向公开仓库，且新窗口打开时带 noopener/noreferrer。
+test('页脚项目地址：链接指向公开仓库并安全地新窗口打开', async () => {
+  const dom = await boot({});
+  const doc = dom.window.document;
+  const foot = doc.querySelector('.wrap > .projfoot');
+  assert.ok(foot, '应存在项目地址页脚');
+  const link = foot.querySelector('a');
+  assert.ok(link, '页脚应包含项目地址链接');
+  assert.equal(link.getAttribute('href'), 'https://github.com/dragonff/teleagent-ctyun');
+  assert.equal(link.getAttribute('target'), '_blank');
+  const rel = link.getAttribute('rel') || '';
+  assert.match(rel, /noopener/);
+  assert.match(rel, /noreferrer/);
+  dom.window.close();
+});
