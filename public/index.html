@@ -907,12 +907,12 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
       </div>
     </div>
 
-    <div class="sechead">AI 页面<span>内嵌方式：按账号隔离、免浏览器登录</span></div>
+    <div class="sechead">AI 页面<span>内嵌方式：在面板弹窗内查看，不新开标签</span></div>
     <div class="setgrid">
       <!-- 内嵌 AI 页面：服务端 Chromium + 每账号独立浏览器资料，免浏览器登录、账号互不串号 -->
       <div class="card">
         <h2><span><i class="ico"><svg class="ic"><use href="#i-robot"/></svg></i>内嵌浏览器</span><span id="ai-embed-pill" class="pill p-off">按需启动</span></h2>
-        <div class="sub">在面板弹窗里用服务端独立 Chromium 显示官方 AI 页面：每个云电脑账号独立浏览器资料、互不串号、不用你浏览器登录；画面是截图流，延迟高于浏览器直开。关闭弹窗即回收。</div>
+        <div class="sub">在面板弹窗里用服务端独立 Chromium 显示官方 AI 页面：按账号隔离、免登录；画面是截图流，延迟高于浏览器直开。关闭弹窗即回收。</div>
         <div class="actions"><button class="btn primary" id="ai-embed-open">以内嵌方式打开</button></div>
       </div>
     </div>
@@ -1718,18 +1718,22 @@ const aiBtnDisconnect = $('ai-disconnect');
 if (aiBtnDisconnect) aiBtnDisconnect.onclick = () => { aiLeave(); toast('AI 页面已断开', true); };
 const aiBtnClose = $('ai-close');
 if (aiBtnClose) aiBtnClose.onclick = () => aiClose();
-// 「打开 AI 页面」：与「打开云电脑」一致，新标签直接打开官方页面（浏览器原生渲染，无截图流延迟）。
-// 登录态在你自己浏览器里（首次看到官方登录页时用当前账号登录一次即可，浏览器会记住；
-// 同一浏览器只存一份 cookie，多账号要隔离/免登录请用 设置 → AI 页面 → 内嵌浏览器）。
+// 「打开 AI 页面」：新标签打开面板同域代理 /go/<账号>/teleagent，自动注入该账号登录态。
+// 浏览器原生渲染官方页（无截图流延迟），Cookie 按账号路径隔离，点开即登录、多账号不串号。
 // 同步阶段先开窗占位再写地址：await 后再 window.open 会被 iOS Safari/弹窗拦截器吃掉。
-const AI_PAGE_URL = 'https://agent.teleai.com.cn/teleagent';
+const aiPageUrl = () => {
+  const id = ACCT || (S && S.account && S.account.id) || '';
+  return id ? '/go/' + encodeURIComponent(id) + '/teleagent' : '';
+};
 const kaAi = $('ka-ai');
 if (kaAi) kaAi.onclick = () => {
+  const url = aiPageUrl();
+  if (!url) { toast('请先选择一个账号'); return; }
   let win = null;
   try { win = window.open('', '_blank'); } catch (e) {}
-  if (win && !win.closed) { try { win.location.replace(AI_PAGE_URL); } catch (e) {} }
-  else window.open(AI_PAGE_URL, '_blank', 'noopener,noreferrer');
-  toast('✅ 已在新标签打开 AI 页面（浏览器需要时请用当前账号登录一次）');
+  if (win && !win.closed) { try { win.location.replace(url); } catch (e) {} }
+  else window.open(url, '_blank');
+  toast('✅ 已在新标签打开 AI 页面（当前账号已自动登录）');
 };
 // 内嵌模式入口（设置 → AI 页面）：服务端 Chromium + 每账号独立 profile，不依赖浏览器登录态
 const aiEmbedOpen = $('ai-embed-open');

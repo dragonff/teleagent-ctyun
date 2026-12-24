@@ -1203,16 +1203,17 @@ test('AI 页面输入：串行排队并按序送达，连续文字合并成一�
 });
 
 
-// 「打开 AI 页面」按钮：像「打开云电脑」那样新标签直开官方页面（浏览器原生渲染，无截图流延迟）
-test('「打开 AI 页面」：新标签直开官方页面，不再打开内嵌流弹窗', async () => {
+// 「打开 AI 页面」按钮：新标签打开按账号隔离的免登录代理页，浏览器原生渲染
+test('「打开 AI 页面」：新标签直开当前账号的免登录代理页，不再打开内嵌流弹窗', async () => {
   const dom = await boot();
   const win = dom.window, doc = win.document;
+  await win.poll();
   const opened = [];
   win.open = (url, target) => { opened.push({ url: String(url), target: String(target || '') }); return null; };
   doc.getElementById('ka-ai').click();
   await wait(30);
-  assert.ok(opened.some((o) => o.url === 'https://agent.teleai.com.cn/teleagent' && o.target === '_blank'),
-    '应在新标签打开官方 AI 页面');
+  assert.ok(opened.some((o) => o.url === '/go/aaa/teleagent' && o.target === '_blank'),
+    '应在新标签打开当前账号的 /go/<acct>/teleagent');
   assert.equal(doc.getElementById('ai-modal').classList.contains('on'), false, '不应打开内嵌流弹窗');
   dom.window.close();
 });

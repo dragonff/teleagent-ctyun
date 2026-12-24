@@ -23,6 +23,7 @@ const SysMon = require('./lib/sysmon');
 const AppVersion = require('./lib/version');
 const Wallpaper = require('./lib/wallpaper');
 const AiView = require('./lib/aiview');
+const TaWebProxy = require('./lib/tawebproxy');
 const { normalizePoints, normalizeKeepalive, normalizeNotify, normalizeNotifyEvents, normalizePlan, NOTIFY_RE, normHttpUrl, TIME_RE } = require('./lib/settings');
 const { deepMerge } = require('./lib/deepmerge');
 const { createGate } = require('./lib/gate');
@@ -45,6 +46,8 @@ const sysmon = new SysMon(DATA_DIR);
 const wallpaper = new Wallpaper({ log });
 // AI 页面：按需启动的服务端 Chromium（每账号独立 profile，闲置自动回收，不打开不占内存）
 const aiView = new AiView({ dataDir: DATA_DIR, log });
+// AI 页面按账号免登录直开：/go/<acctId>/* 同域反代官方页，浏览器原生渲染、不串号
+const taWebProxy = TaWebProxy.create({ accounts, log });
 
 // 领取：全局串行 + 最小间隔 60s（多账号集中打接口会被平台按 IP 风控）
 const claimGate = createGate(60 * 1000);
@@ -458,6 +461,8 @@ const server = http.createServer(async (req, res) => {
   // 面板鉴权门禁：页面与所有 API 统一过闸
   if (!panelAuth.check(req, res)) return;
   try {
+    // 官方 AI 页面免登录直开：所有 /go/<acctId>/* 请求由代理接管（含页面与 API）
+    if (await taWebProxy.handle(req, res, url)) return;
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
       sendHtmlFile(res, 'index.html');
       return;
