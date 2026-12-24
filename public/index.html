@@ -906,6 +906,16 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
         </div>
       </div>
     </div>
+
+    <div class="sechead">AI 页面<span>内嵌方式：按账号隔离、免浏览器登录</span></div>
+    <div class="setgrid">
+      <!-- 内嵌 AI 页面：服务端 Chromium + 每账号独立浏览器资料，免浏览器登录、账号互不串号 -->
+      <div class="card">
+        <h2><span><i class="ico"><svg class="ic"><use href="#i-robot"/></svg></i>内嵌浏览器</span><span id="ai-embed-pill" class="pill p-off">按需启动</span></h2>
+        <div class="sub">在面板弹窗里用服务端独立 Chromium 显示官方 AI 页面：每个云电脑账号独立浏览器资料、互不串号、不用你浏览器登录；画面是截图流，延迟高于浏览器直开。关闭弹窗即回收。</div>
+        <div class="actions"><button class="btn primary" id="ai-embed-open">以内嵌方式打开</button></div>
+      </div>
+    </div>
   </section>
 
   <footer class="projfoot">
@@ -942,7 +952,7 @@ html.theme-green :focus-visible{outline-color:rgba(16,185,129,.85)}
       <span id="ai-pill" class="pill p-off">未连接</span>
       <button class="btn" id="ai-close">关闭</button>
     </div>
-    <div class="sub" id="ai-msg">打开官方 AI 页面（agent.teleai.com.cn/teleagent）。每个账号用独立浏览器资料，互不串号；只在打开时占用资源，闲置约 5 分钟自动关闭。点下方账号标签会<b>自动关闭本弹窗并切换账号</b>。</div>
+    <div class="sub" id="ai-msg">内嵌模式：打开官方 AI 页面（agent.teleai.com.cn/teleagent）。每个账号用独立浏览器资料，互不串号；只在打开时占用资源，闲置约 5 分钟自动关闭。点下方账号标签会<b>自动关闭本弹窗并切换账号</b>。</div>
     <div class="aichips" id="ai-chips" role="tablist" aria-label="切换账号（点击其它账号会自动关闭弹窗并切换）"></div>
     <div class="aiview" id="ai-wrap">
       <canvas id="ai-shot" width="1280" height="860" role="img" aria-label="AI 页面实时画面"></canvas>
@@ -1708,8 +1718,22 @@ const aiBtnDisconnect = $('ai-disconnect');
 if (aiBtnDisconnect) aiBtnDisconnect.onclick = () => { aiLeave(); toast('AI 页面已断开', true); };
 const aiBtnClose = $('ai-close');
 if (aiBtnClose) aiBtnClose.onclick = () => aiClose();
+// 「打开 AI 页面」：与「打开云电脑」一致，新标签直接打开官方页面（浏览器原生渲染，无截图流延迟）。
+// 登录态在你自己浏览器里（首次看到官方登录页时用当前账号登录一次即可，浏览器会记住；
+// 同一浏览器只存一份 cookie，多账号要隔离/免登录请用 设置 → AI 页面 → 内嵌浏览器）。
+// 同步阶段先开窗占位再写地址：await 后再 window.open 会被 iOS Safari/弹窗拦截器吃掉。
+const AI_PAGE_URL = 'https://agent.teleai.com.cn/teleagent';
 const kaAi = $('ka-ai');
-if (kaAi) kaAi.onclick = () => { if (!aiOpen()) aiEnter(); };
+if (kaAi) kaAi.onclick = () => {
+  let win = null;
+  try { win = window.open('', '_blank'); } catch (e) {}
+  if (win && !win.closed) { try { win.location.replace(AI_PAGE_URL); } catch (e) {} }
+  else window.open(AI_PAGE_URL, '_blank', 'noopener,noreferrer');
+  toast('✅ 已在新标签打开 AI 页面（浏览器需要时请用当前账号登录一次）');
+};
+// 内嵌模式入口（设置 → AI 页面）：服务端 Chromium + 每账号独立 profile，不依赖浏览器登录态
+const aiEmbedOpen = $('ai-embed-open');
+if (aiEmbedOpen) aiEmbedOpen.onclick = () => { if (!aiOpen()) aiEnter(); };
 // 直接关标签页 / 刷新不会走 aiLeave：用 keepalive 请求顺手停掉服务端会话
 window.addEventListener('pagehide', () => {
   if (!aiOpen() || !AI.running) return;

@@ -430,8 +430,8 @@ test('概览只放账号卡，四项全局配置收在设置视图', async () =>
   assert.ok(dash && set, '两个视图容器都要在');
   assert.equal(dash.querySelectorAll('.card').length, 3, '概览 = 保活 / 积分 / 电源 三张');
   assert.ok(dash.querySelector('#logs'), '日志跟账号数据一起留在概览');
-  assert.equal(set.querySelectorAll('.card').length, 4, '设置 = 登录 / 面板 / 通知 / 部署机');
-  ['lg-pill', 'pn-pill', 'nt-pill', 'sy-scope'].forEach((id) => {
+  assert.equal(set.querySelectorAll('.card').length, 5, '设置 = 登录 / 面板 / 通知 / 部署机 / AI 页面内嵌');
+  ['lg-pill', 'pn-pill', 'nt-pill', 'sy-scope', 'ai-embed-pill'].forEach((id) => {
     assert.ok(set.contains(doc.getElementById(id)), id + ' 应在设置视图内');
   });
   assert.equal(set.hidden, true, '默认停在概览');
@@ -1037,7 +1037,7 @@ test('AI 页面弹窗：点按钮打开弹窗启动会话、渲染画面并转�
     return { ok: true, status: 200, json: async () => ({ ok: true }), headers: new Map() };
   };
 
-  doc.getElementById('ka-ai').click();
+  doc.getElementById('ai-embed-open').click();
   await wait(400);
   assert.ok(doc.getElementById('ai-modal').classList.contains('on'), 'AI 页面弹窗应打开');
   assert.equal(doc.getElementById('view-dash').hidden, false, '概览视图保持不变');
@@ -1091,7 +1091,7 @@ test('AI 页面触屏：轻点只转发一次点击，pagehide 会通知服务�
     }
     return { ok: true, status: 200, json: async () => ({ ok: true }), headers: new Map() };
   };
-  doc.getElementById('ka-ai').click();
+  doc.getElementById('ai-embed-open').click();
   await wait(300);
   assert.match(doc.getElementById('ai-pill').textContent, /运行中/);
 
@@ -1141,7 +1141,7 @@ test('AI 页面弹窗：点账号标签自动关闭弹窗并切换账号', async
     return baseFetch(url, opt);
   };
 
-  doc.getElementById('ka-ai').click();
+  doc.getElementById('ai-embed-open').click();
   await wait(250);
   assert.ok(doc.getElementById('ai-modal').classList.contains('on'), 'AI 弹窗应打开');
   const chipB = doc.querySelector('#ai-chips .chip[data-id="bbb"]');
@@ -1185,7 +1185,7 @@ test('AI 页面输入：串行排队并按序送达，连续文字合并成一�
     return { ok: true, status: 200, json: async () => ({ ok: true }), headers: new Map() };
   };
 
-  doc.getElementById('ka-ai').click();
+  doc.getElementById('ai-embed-open').click();
   await wait(250);
   const ime = doc.getElementById('ai-ime');
   const type = (v) => { ime.value = v; ime.dispatchEvent(new win.Event('input', { bubbles: true })); };
@@ -1199,5 +1199,20 @@ test('AI 页面输入：串行排队并按序送达，连续文字合并成一�
   await wait(40);
   assert.equal(inputCalls.length, 2, '待发文字应合并成一条再发');
   assert.deepEqual(inputCalls[1], { t: 'text', text: 'bc' }, '顺序不能乱、连续文字要合并');
+  dom.window.close();
+});
+
+
+// 「打开 AI 页面」按钮：像「打开云电脑」那样新标签直开官方页面（浏览器原生渲染，无截图流延迟）
+test('「打开 AI 页面」：新标签直开官方页面，不再打开内嵌流弹窗', async () => {
+  const dom = await boot();
+  const win = dom.window, doc = win.document;
+  const opened = [];
+  win.open = (url, target) => { opened.push({ url: String(url), target: String(target || '') }); return null; };
+  doc.getElementById('ka-ai').click();
+  await wait(30);
+  assert.ok(opened.some((o) => o.url === 'https://agent.teleai.com.cn/teleagent' && o.target === '_blank'),
+    '应在新标签打开官方 AI 页面');
+  assert.equal(doc.getElementById('ai-modal').classList.contains('on'), false, '不应打开内嵌流弹窗');
   dom.window.close();
 });
