@@ -160,3 +160,28 @@ test('server 集成：/go/ 路由不阻断面板其它接口', async () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
+
+test('hook 与 JSON 响应：运行时下发的绝对官方域也必须收进本账号代理', async () => {
+  const hook = P.hookScript('/go/aaa', 'JWT_A');
+  assert.ok(hook.includes('a.origin==="https://agent.teleai.com.cn"'), 'hook 需拦截绝对官方域');
+  assert.ok(hook.includes('return B+a.pathname+a.search+a.hash'), '绝对官方域需改写为本账号前缀');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'taweb-'));
+  fs.mkdirSync(path.join(dir, 'aaa'));
+  fs.writeFileSync(path.join(dir, 'aaa', 'jwt.txt'), 'JWT_A\n');
+  const proxy = P.create({ accounts: mkAccounts(dir), log: null });
+  const origFetch = global.fetch;
+  global.fetch = async () => new Response(
+    JSON.stringify({ serverUrl: 'https://agent.teleai.com.cn/superCowork/sapi' }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  );
+  try {
+    const r = mkRes();
+    await proxy.handle({ method: 'GET', headers: {} }, r, new URL('/go/aaa/config.json', 'http://x'));
+    assert.equal(r.status, 200);
+    assert.equal(JSON.parse(r.body).serverUrl, '/go/aaa/superCowork/sapi');
+  } finally {
+    global.fetch = origFetch;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
