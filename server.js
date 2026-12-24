@@ -1182,6 +1182,17 @@ if (panelAuth.setupRequired) {
 server.keepAliveTimeout = 65 * 1000;
 server.headersTimeout = 66 * 1000;
 
+// 官方 AI 页面 WebSocket（语音输入 ASR / relay）升级代理：与 HTTP 代理共用鉴权与按账号 token 注入。
+// 非 /go/<id>/* 的 upgrade 请求不受影响（handleUpgrade 返回 false）。
+server.on('upgrade', (req, socket, head) => {
+  try {
+    taWebProxy.handleUpgrade(req, socket, head, (r) => panelAuth.allowed(r));
+  } catch (e) {
+    log.warn('TaWebProxy', `WebSocket 升级异常：${e.message}`);
+    try { socket.destroy(); } catch {}
+  }
+});
+
 server.listen(PORT, HOST, () => {
   const shown = HOST === '0.0.0.0' ? '127.0.0.1（已监听全部网卡）' : HOST;
   log.info('System', `teleagent-ctyun 已就绪: http://${shown}:${PORT}（${AppVersion.text()}）`);

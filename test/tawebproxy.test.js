@@ -6,6 +6,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const net = require('net');
 const P = require('../lib/tawebproxy');
 
 const mkRes = () => {
@@ -21,9 +22,9 @@ const mkAccounts = (dir) => ({
   dirOf: (id) => path.join(dir, id),
 });
 
-test('mapTarget：把 /go/<id>/... 映射到官方域，并保留查询串', () => {
-  assert.equal(P.mapTarget('/go/aaa/teleagent', '?x=1', '/teleagent'), 'https://agent.teleai.com.cn/teleagent?x=1');
-  assert.equal(P.mapTarget('/go/aaa/teleagent', '', '/teleagent-manager/v1/instance/list'),
+test('mapTarget：把子路径映射到官方域，并保留查询串', () => {
+  assert.equal(P.mapTarget('/teleagent', '?x=1'), 'https://agent.teleai.com.cn/teleagent?x=1');
+  assert.equal(P.mapTarget('/teleagent-manager/v1/instance/list', ''),
     'https://agent.teleai.com.cn/teleagent-manager/v1/instance/list');
 });
 
@@ -153,6 +154,16 @@ test('server 集成：/go/ 路由不阻断面板其它接口', async () => {
     const auth = 'Basic ' + Buffer.from('admin:Test-pass-123').toString('base64');
     const g = await fetch(base + '/go/nope/teleagent', { headers: { Authorization: auth } });
     assert.equal(g.status, 404, '未知账号应返回 404');
+    const up = await new Promise((resolve) => {
+      const s = net.connect(port, '127.0.0.1', () => {
+        s.write('GET /go/aaa/superCowork/sapi/asr HTTP/1.1\r\nHost: 127.0.0.1:' + port
+          + '\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n');
+      });
+      let buf = '';
+      s.on('data', (d) => { buf += d.toString('utf8'); if (buf.includes('\r\n\r\n')) { s.destroy(); resolve(buf.split('\r\n')[0]); } });
+      s.on('error', () => resolve('ERR'));
+    });
+    assert.equal(up, 'HTTP/1.1 401 Unauthorized', 'upgrade 必须经面板鉴权，且不是默认 400');
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       await new Promise((res) => { const t = setTimeout(res, 3000); child.once('exit', () => { clearTimeout(t); res(); }); child.kill(); });
@@ -180,6 +191,174 @@ test('hook 与 JSON 响应：运行时下发的绝对官方域也必须收进本
     await proxy.handle({ method: 'GET', headers: {} }, r, new URL('/go/aaa/config.json', 'http://x'));
     assert.equal(r.status, 200);
     assert.equal(JSON.parse(r.body).serverUrl, '/go/aaa/superCowork/sapi');
+  } finally {
+    global.fetch = origFetch;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('rewriteJsonText / rewriteLocation：只改写官方 API 基址，业务外链与协议相对地址不动', () => {
+  const json = JSON.stringify({
+    api: 'https://agent.teleai.com.cn/superCowork/sapi',
+    origin: 'https://agent.teleai.com.cn',
+    page: 'https://agent.teleai.com.cn/teleagent?x=1',
+    share: 'https://agent.teleai.com.cn/activity/share/123',
+    cdn: 'https://cdn-ta.teleai.com.cn/a.js',
+  });
+  const out = JSON.parse(P.rewriteJsonText('/go/aaa', json));
+  assert.equal(out.api, '/go/aaa/superCowork/sapi');
+  assert.equal(out.origin, '/go/aaa');
+  assert.equal(out.page, '/go/aaa/teleagent?x=1');
+  assert.equal(out.share, 'https://agent.teleai.com.cn/activity/share/123', '业务外链不能误改');
+  assert.equal(out.cdn, 'https://cdn-ta.teleai.com.cn/a.js');
+  assert.equal(P.rewriteLocation('/go/aaa', '//cdn-ta.teleai.com.cn/a.js'), '//cdn-ta.teleai.com.cn/a.js');
+  assert.equal(P.rewriteLocation('/go/aaa', 'https://agent.teleai.com.cn/teleagent'), '/go/aaa/teleagent');
+});
+
+test('hookScript 生成脚本：URL 对象、绝对官方域、面板前缀与 WebSocket 改写', () => {
+  const vm = require('vm');
+  const hook = P.hookScript('/go/aaa', 'JWT_A');
+  const calls = [];
+  const ctx = {
+    URL, JSON, Request: function Request(u) { this.url = u; },
+    location: { href: 'http://192.168.10.101:8590/go/aaa/teleagent', origin: 'http://192.168.10.101:8590', host: '192.168.10.101:8590', protocol: 'http:' },
+    document: { cookie: '' },
+    window: {
+      fetch(i) { calls.push(typeof i === 'string' ? i : i.url); return Promise.resolve(); },
+      WebSocket: function WS(u) { calls.push('WS:' + u); },
+    },
+    XMLHttpRequest: { prototype: { open() {} } },
+  };
+  vm.runInNewContext(hook.slice(8, -9), ctx);
+  assert.ok(ctx.document.cookie.includes('operationToken=JWT_A'));
+  assert.ok(ctx.document.cookie.includes('path=/go/aaa'));
+  ctx.window.fetch('https://agent.teleai.com.cn/superCowork/sapi/x');
+  ctx.window.fetch(new URL('https://agent.teleai.com.cn/superCowork/sapi/y'));
+  ctx.window.fetch('/teleagent-manager/v1/instance/list');
+  ctx.window.fetch('/api/status');
+  ctx.window.WebSocket('wss://agent.teleai.com.cn/superCowork/sapi/asr');
+  assert.deepEqual(calls, [
+    '/go/aaa/superCowork/sapi/x',
+    '/go/aaa/superCowork/sapi/y',
+    '/go/aaa/teleagent-manager/v1/instance/list',
+    '/api/status',
+    'WS:ws://192.168.10.101:8590/go/aaa/superCowork/sapi/asr',
+  ]);
+});
+
+test('handleUpgrade：按账号注入 token，双向透传帧，鉴权/未知账号/缺 jwt 正确拒绝', async () => {
+  const crypto = require('crypto');
+  const http = require('http');
+  const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'taweb-ws-'));
+  fs.mkdirSync(path.join(dir, 'aaa'));
+  fs.writeFileSync(path.join(dir, 'aaa', 'jwt.txt'), 'JWT_A\n');
+  const upSeen = [];
+  const upstream = http.createServer();
+  upstream.on('upgrade', (req, socket, head) => {
+    upSeen.push({ url: req.url, cookie: req.headers.cookie, origin: req.headers.origin });
+    const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + GUID).digest('base64');
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
+    const frame = (buf) => {
+      if (buf.length < 6) return;
+      const len = buf[1] & 0x7f;
+      const mask = buf.subarray(2, 6);
+      const data = Buffer.from(buf.subarray(6, 6 + len));
+      for (let i = 0; i < data.length; i++) data[i] ^= mask[i % 4];
+      socket.write(Buffer.concat([Buffer.from([0x81, data.length]), data]));
+    };
+    if (head && head.length) frame(head);
+    socket.on('data', frame);
+  });
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
+  const proxy = P.create({ accounts: mkAccounts(dir), log: null, upstream: 'http://127.0.0.1:' + upstream.address().port });
+  const proxySrv = http.createServer();
+  const auth = 'Basic ' + Buffer.from('admin:pass').toString('base64');
+  proxySrv.on('upgrade', (req, socket, head) => {
+    proxy.handleUpgrade(req, socket, head, (r) => r.headers.authorization === auth);
+  });
+  await new Promise((r) => proxySrv.listen(0, '127.0.0.1', r));
+  const port = proxySrv.address().port;
+  const rawHandshake = (urlPath, headers) => new Promise((resolve) => {
+    const s = net.connect(port, '127.0.0.1', () => {
+      s.write('GET ' + urlPath + ' HTTP/1.1\r\nHost: 127.0.0.1:' + port + '\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n'
+        + Object.entries(headers || {}).map(([k, v]) => k + ': ' + v + '\r\n').join('') + '\r\n');
+    });
+    let buf = '';
+    s.on('data', (d) => { buf += d.toString('utf8'); if (buf.includes('\r\n\r\n')) { resolve(buf.split('\r\n')[0]); s.destroy(); } });
+    s.on('error', () => resolve('ERR'));
+  });
+  try {
+    assert.equal(await rawHandshake('/go/aaa/superCowork/sapi/asr', {}), 'HTTP/1.1 401 Unauthorized');
+    assert.equal(await rawHandshake('/go/nope/superCowork/sapi/asr', { Authorization: auth }), 'HTTP/1.1 404 Not Found');
+    // Node 内置 WebSocket 客户端不支持自定义握手头，用原始 socket 验证鉴权与帧透传
+    const echo = await new Promise((resolve, reject) => {
+      const s = net.connect(port, '127.0.0.1', () => {
+        s.write('GET /go/aaa/superCowork/sapi/asr?x=1 HTTP/1.1\r\nHost: 127.0.0.1:' + port
+          + '\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nAuthorization: ' + auth + '\r\n\r\n');
+      });
+      let buf = Buffer.alloc(0), upgraded = false;
+      s.on('data', (d) => {
+        buf = Buffer.concat([buf, d]);
+        if (!upgraded) {
+          const i = buf.indexOf('\r\n\r\n');
+          if (i < 0) return;
+          if (!buf.toString('utf8', 0, i).startsWith('HTTP/1.1 101')) { s.destroy(); reject(new Error('upgrade failed')); return; }
+          upgraded = true;
+          buf = buf.subarray(i + 4);
+          const payload = Buffer.from('PING'), mask = Buffer.from([1, 2, 3, 4]);
+          const frame = Buffer.concat([Buffer.from([0x81, 0x80 | payload.length]), mask,
+            Buffer.from(payload.map((b, k) => b ^ mask[k % 4]))]);
+          s.write(frame);
+        }
+        if (buf.length >= 2 && (buf[1] & 0x7f) <= buf.length - 2) {
+          resolve(buf.subarray(2, 2 + (buf[1] & 0x7f)).toString('utf8'));
+          s.destroy();
+        }
+      });
+      s.on('error', reject);
+      setTimeout(() => reject(new Error('ws timeout')), 5000);
+    });
+    assert.equal(echo, 'PING', '上游回显应经代理透明传回');
+    assert.equal(upSeen.length, 1);
+    assert.equal(upSeen[0].url, '/superCowork/sapi/asr?x=1');
+    assert.equal(upSeen[0].cookie, 'operationToken=JWT_A');
+  } finally {
+    proxySrv.close(); upstream.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('handle：非文本响应流式转发且客户端断开时取消上游流', async () => {
+  const { EventEmitter } = require('events');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'taweb-bin-'));
+  fs.mkdirSync(path.join(dir, 'aaa'));
+  fs.writeFileSync(path.join(dir, 'aaa', 'jwt.txt'), 'JWT_A');
+  const proxy = P.create({ accounts: mkAccounts(dir), log: null });
+  let cancelled = false;
+  const origFetch = global.fetch;
+  global.fetch = async () => new Response(
+    new ReadableStream({
+      start(c) { c.enqueue(new Uint8Array([1, 2, 3])); },
+      cancel() { cancelled = true; },
+    }),
+    { status: 200, headers: { 'content-type': 'application/octet-stream' } },
+  );
+  try {
+    const r = new EventEmitter();
+    r.status = 0; r.headers = {}; r.headersSent = false;
+    r.writeHead = (st, h) => { r.status = st; r.headers = Object.assign({}, h); r.headersSent = true; };
+    r.write = (b) => { r.body = (r.body || '') + b; return true; };
+    r.end = (b) => { if (b) r.body = (r.body || '') + b; r.ended = true; r.emit('close'); };
+    r.destroy = () => { r.destroyed = true; };
+    await proxy.handle({ method: 'GET', headers: {} }, r, new URL('/go/aaa/logo.png', 'http://x'));
+    await new Promise((res) => setTimeout(res, 30)); // 等待异步 pipe 落地
+    assert.equal(r.status, 200);
+    assert.equal(r.headers['content-type'], 'application/octet-stream');
+    assert.equal(r.body, '\x01\x02\x03');
+    r.emit('close'); // 模拟客户端提前断开
+    await new Promise((res) => setTimeout(res, 20));
+    assert.equal(cancelled, true, '客户端断开应取消上游流');
   } finally {
     global.fetch = origFetch;
     fs.rmSync(dir, { recursive: true, force: true });
