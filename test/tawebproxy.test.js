@@ -364,3 +364,51 @@ test('handle：非文本响应流式转发且客户端断开时取消上游流',
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('handle：真实 Node IncomingMessage 的 POST 请求体按流转发到上游', async () => {
+  const http = require('http');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'taweb-post-'));
+  fs.mkdirSync(path.join(dir, 'aaa'));
+  fs.writeFileSync(path.join(dir, 'aaa', 'jwt.txt'), 'JWT_A\n');
+  const upSeen = [];
+  let upOrigin = '';
+  const upstream = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      upSeen.push({
+        method: req.method, url: req.url, cookie: req.headers.cookie,
+        body: Buffer.concat(chunks).toString('utf8'),
+      });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, api: upOrigin + '/superCowork/sapi' }));
+    });
+  });
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
+  upOrigin = 'http://127.0.0.1:' + upstream.address().port;
+  const proxy = P.create({ accounts: mkAccounts(dir), log: null, upstream: upOrigin });
+  const proxySrv = http.createServer((req, res) => {
+    proxy.handle(req, res, new URL(req.url, 'http://x')).catch(() => {
+      if (!res.headersSent) res.writeHead(500, { 'content-type': 'text/plain' });
+      res.end('proxy error');
+    });
+  });
+  await new Promise((r) => proxySrv.listen(0, '127.0.0.1', r));
+  try {
+    const payload = JSON.stringify({ prompt: '中文请求体 ✓', n: 42 });
+    const r = await fetch('http://127.0.0.1:' + proxySrv.address().port + '/go/aaa/superCowork/sapi/chat?x=1', {
+      method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8', connection: 'close' }, body: payload,
+    });
+    assert.equal(r.status, 200, 'POST 不应因 IncomingMessage 缺 arrayBuffer 而 502');
+    assert.deepEqual(await r.json(), { ok: true, api: '/go/aaa/superCowork/sapi' });
+    assert.equal(upSeen.length, 1);
+    assert.equal(upSeen[0].method, 'POST');
+    assert.equal(upSeen[0].url, '/superCowork/sapi/chat?x=1');
+    assert.equal(upSeen[0].cookie, 'operationToken=JWT_A');
+    assert.equal(upSeen[0].body, payload, '原始请求体必须完整转发');
+  } finally {
+    proxySrv.closeAllConnections?.(); upstream.closeAllConnections?.();
+    proxySrv.close(); upstream.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

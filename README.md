@@ -2,7 +2,7 @@
 
 TeleAgent 云电脑的 **实例保活 + 一键打开 AI 页面 + 每日积分 + 电源管理 + 状态监控** 控制台。单进程 Node.js，零运行期依赖，Docker 部署到 NAS / VPS 即可。
 
-> 基于 [ihpdc/teleagent-baohuo](https://github.com/ihpdc/teleagent-baohuo) v2.1.8 整理。当前版本 `2.2.80`；逐条修复历史见 [CHANGELOG.md](CHANGELOG.md)（146 条）。
+> 基于 [ihpdc/teleagent-baohuo](https://github.com/ihpdc/teleagent-baohuo) v2.1.8 整理。当前版本 `2.2.81`；逐条修复历史见 [CHANGELOG.md](CHANGELOG.md)（146 条）。
 
 ## 功能
 
@@ -74,7 +74,7 @@ data/
 | 标签 | 更新时机 |
 |---|---|
 | 无标签 / `latest` | 只在打 `v*` tag 时更新 |
-| `2.2.80` / `2.2` | 固定版本 / 同 `2.2.x` 正式版时更新 |
+| `2.2.81` / `2.2` | 固定版本 / 同 `2.2.x` 正式版时更新 |
 | `beta` | 每次 push `main` 重建（Watchtower 推荐监控） |
 | `sha-xxxxxxx` | 每次提交快照 |
 
@@ -162,10 +162,10 @@ npm ci && node server.js        # 本机直跑 http://127.0.0.1:8590，首次访
 
 ## 版本与测试
 
-当前 **v2.2.80**（已发布 Release）：AI 页面改为按账号免登录同域代理直开，补齐 WebSocket 升级通道与边界健壮性。完整 146 条修复明细见 [CHANGELOG.md](CHANGELOG.md)。
+当前 **v2.2.81**：修复免登录代理 POST 请求体转发（`IncomingMessage` 无 `arrayBuffer()` 导致 502）；v2.2.80 起 AI 页面走按账号免登录同域代理直开并补齐 WebSocket 升级。完整 147 条修复明细见 [CHANGELOG.md](CHANGELOG.md)。
 
 ```bash
-npm test        # node --test，368 项（367 过，1 项为既有 workflows.test.js 基线失败）；CI 在 Node 22 / 24 跑测试 + 端到端冒烟
+npm test        # node --test，369 项（368 过，1 项为既有 workflows.test.js 基线失败）；CI 在 Node 22 / 24 跑测试 + 端到端冒烟
 ```
 
 主要目录：`server.js`（HTTP 路由与状态聚合）、`lib/runtime.js`（账号运行时装配）、`lib/tawebproxy.js`（AI 页面同域免登录代理）、`lib/keepalive.js` / `lib/scheduler.js` / `lib/power.js` / `lib/login.js` / `lib/panelauth.js` / `lib/notify.js` / `lib/settings.js` / `lib/accounts.js` / `lib/store.js`、`public/`（前端页面）、`test/`（node:test 回归）、`.github/workflows/`（ci.yml / docker.yml）。
